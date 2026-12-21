@@ -83,6 +83,23 @@ describe('Camera', () => {
     ).toThrow(/lookAt/);
   });
 
+  // The viewport is built at the focus distance, so 0 collapses it onto the
+  // camera (NaN rays, a black image) and a negative one mirrors the picture.
+  it('rejects a focus distance that is not positive', () => {
+    for (const focusDist of [0, -3]) {
+      expect(
+        () =>
+          new Camera({
+            position: vec3(0, 0, 3),
+            lookAt: vec3(0, 0, 0),
+            vfovDegrees: 40,
+            aspect: 1,
+            focusDist,
+          }),
+      ).toThrow(/focusDist/);
+    }
+  });
+
   it('defocus blur: lens rays have jittered origins but converge on the focus plane', () => {
     const cam = new Camera({
       position: vec3(0, 0, 0),

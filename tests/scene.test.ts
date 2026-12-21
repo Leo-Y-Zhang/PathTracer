@@ -130,6 +130,14 @@ describe('parseScene', () => {
     }
   });
 
+  it('rejects a render.spp that is not a positive integer', () => {
+    // The pixel mean divides by spp, so 2.5 would take three samples and come
+    // out a fifth too bright, and 0 would come out black.
+    for (const spp of [0, -4, 2.5]) {
+      expect(() => parseScene({ ...minimal, render: { spp } })).toThrow(/\$\.render\.spp/);
+    }
+  });
+
   it('rejects a scene without an objects array', () => {
     const bad = { camera: minimal.camera, materials: {} };
     expect(() => parseScene(bad)).toThrow(/\$\.objects/);

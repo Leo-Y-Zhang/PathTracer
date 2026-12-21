@@ -33,6 +33,53 @@ jobs:
           node dist/cli.js render scenes/cornell.json --out smoke.png --spp 4 --width 64
           node -e "const b=require('fs').readFileSync('smoke.png'); if(b.length<100||b[1]!==0x50) throw new Error('bad png'); console.log('smoke render ok:', b.length, 'bytes')"
 
+  # Temporary: renders the whole gallery on several platforms, to learn whether
+  # the pixels really are the same everywhere. Removed before review.
+  measure-gallery:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: 20 }
+          - { os: ubuntu-latest, node: 22 }
+          - { os: ubuntu-latest, node: 24 }
+          - { os: ubuntu-latest, node: 26 }
+          - { os: ubuntu-24.04-arm, node: 24 }
+          - { os: macos-latest, node: 24 }
+          - { os: windows-latest, node: 24 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        continue-on-error: true
+      - run: npm run render:all
+      - name: Hash the decoded pixels and the files
+        shell: bash
+        run: |
+          cat > hash.mjs <<'EOS'
+          import { createHash } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          import { availableParallelism } from 'node:os';
+          import { decodePng } from './dist/png.js';
+          const h = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16);
+          console.log('node', process.version, process.platform, process.arch, 'cpus', availableParallelism());
+          for (const n of ['cornell', 'spheres', 'night', 'showcase', 'skylight']) {
+            const b = readFileSync(`renders/${n}.png`);
+            console.log('HASH', n, 'pixels', h(decodePng(b).pixels), 'file', h(b), b.length);
+          }
+          EOS
+          node hash.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gallery-${{ matrix.os }}-node${{ matrix.node }}
+          path: renders/
+
   # The gitleaks binary directly rather than gitleaks-action, and the whole
   # history rather than a diff. The action scans only the range
   # <before>^..<after> that a push touched, so a secret committed earlier and
