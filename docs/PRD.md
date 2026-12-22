@@ -77,8 +77,7 @@ What ships instead:
 
 ## Written for a reviewer, and for the author later
 
-A reviewer evaluating the author's engineering — an admissions tutor, an
-interviewer, an engineer skimming a portfolio. They want to know whether the
+An engineer reading the code for the first time. They want to know whether the
 README's claims are true, and they will find out by running `npm test` and
 reading a test file. The licence explicitly grants them that right.
 
