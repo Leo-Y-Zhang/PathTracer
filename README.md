@@ -95,7 +95,7 @@ the analytic sky, with depth of field and ACES tone mapping.*
 git clone https://github.com/Leo-Y-Zhang/PathTracer.git
 cd PathTracer
 npm ci
-npm test          # builds, then runs 278 tests (32 suites)
+npm test          # builds, then runs 286 tests (33 suites)
 npm run typecheck # strict tsc --noEmit (separate from npm test)
 ```
 
@@ -112,12 +112,13 @@ npm run build
 node dist/cli.js render scenes/cornell.json --out renders/cornell.png --workers 4
 ```
 
-Real observed output (Node 25; next-event estimation keeps the cornell scene
-clean at 250 spp, and four workers render it in about half a minute):
+Real observed output (Node 24 on a four-core GitHub Actions runner; next-event
+estimation keeps the cornell scene clean at 250 spp):
 
 ```text
+cornell: 400x400, 250 spp, seed 7, 8 objects
 cornell: rendering with 4 worker threads...
-wrote renders/cornell.png (285408 bytes) in 33.9s
+wrote renders/cornell.png (285323 bytes) in 46.0s
 ```
 
 `npm run render:all` regenerates the whole committed gallery deterministically.
@@ -181,7 +182,7 @@ Tests validate physics against analytic ground truth, not snapshots:
 | **PNG format** (`tests/png.test.ts`) | signature, IHDR dimensions, chunk CRCs vs known answers, DEFLATE roundtrip |
 
 ```bash
-npm test          # 278 tests
+npm test          # 286 tests
 npx tsc --noEmit  # strict, noUncheckedIndexedAccess
 ```
 
@@ -223,7 +224,7 @@ src/
 scenes/               committed scenes (cornell, spheres, night, showcase, skylight)
 assets/               committed .hdr + .obj, regenerated exactly by assets:all
 renders/              committed gallery PNGs, reproducible via render:all
-tests/                32 suites / 278 tests, including the furnace + NEE + GGX + environment validations
+tests/                33 suites / 286 tests, including the furnace + NEE + GGX + environment validations
 ```
 
 ### Scene format
@@ -287,8 +288,9 @@ README.
   `.hdr` decoder accepts the standard `-Y h +X w` orientation only; anything
   else is rejected with a clear error.
 - **No spectral rendering, participating media, denoising, or bidirectional /
-  MLT.** Fresnel uses the Schlick approximation (exact at normal incidence) and
-  the BVH is median-split (not SAH) - deliberate scope choices.
+  MLT.** Fresnel uses the Schlick approximation (exact at normal incidence)
+  everywhere but the rough dielectric, and the BVH is median-split (not SAH) -
+  deliberate scope choices.
 
 ## Roadmap
 

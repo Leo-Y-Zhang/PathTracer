@@ -12,15 +12,25 @@
  *   },
  *   "background": [r,g,b]                     // solid colour, or:
  *              | { "type": "solid", "color": [r,g,b] }
- *              | { "type": "gradient", "top": [r,g,b], "bottom": [r,g,b] },
+ *              | { "type": "gradient", "top": [r,g,b], "bottom": [r,g,b] }
+ *              | { "type": "sky", "sun": [x,y,z],  // direction to the sun; the rest optional
+ *                  "sunColor": [r,g,b], "sunIntensity": 12, "sunAngle": 0.05,  // radians
+ *                  "zenith": [r,g,b], "horizon": [r,g,b], "ground": [r,g,b] },
  *   "environment":                            // NEE-sampled light + miss shader
  *       { "type": "image", "path": "sky.hdr", "intensity": 1 }   // equirect .hdr
  *     | { "type": "constant", "color": [r,g,b], "intensity": 1 },
  *     // mutually exclusive with "background": the environment IS the background
  *   "render": { "width": 480, "height": 360, "spp": 256,
- *               "maxDepth": 32, "seed": 7 },  // optional defaults for the CLI
+ *               "maxDepth": 32, "seed": 7,    // optional defaults for the CLI
+ *               "toneMapping": "linear"|"reinhard"|"aces", "exposure": 1 },
+ *   "textures": {                             // optional
+ *     "name": { "type": "solid", "color": [r,g,b] }
+ *           | { "type": "checker", "a": [r,g,b], "b": [r,g,b], "squares": 8 }
+ *           | { "type": "image", "path": "texture.png" }
+ *   },
  *   "materials": {
  *     "name": { "type": "lambertian", "albedo": [r,g,b] }
+ *           | { "type": "textured_lambertian", "texture": "name" }
  *           | { "type": "metal", "albedo": [r,g,b], "roughness": 0.1 }
  *           | { "type": "dielectric", "ior": 1.5 }
  *           | { "type": "rough_dielectric", "ior": 1.5, "roughness": 0.4 }
@@ -33,9 +43,15 @@
  *       "k": value, "material": "name" },
  *     { "type": "box", "min": [x,y,z], "max": [x,y,z], "material": "name" },
  *     { "type": "triangle", "v0": [x,y,z], "v1": [x,y,z], "v2": [x,y,z],
- *       "material": "name" }
+ *       "material": "name" },
+ *     { "type": "mesh", "path": "model.obj", "material": "name" },
+ *     { "type": "transform", "object": { ...any object... },  // the rest optional
+ *       "translate": [x,y,z], "rotate": [x,y,z],              // degrees, X then Y then Z
+ *       "scale": s or [x,y,z] }
  *   ]
  * }
+ *
+ * Paths are relative to the directory the renderer runs in.
  */
 import { lerp, normalize, vec3, type Vec3 } from './vec3.js';
 import type { Hittable } from './hittable.js';
@@ -109,6 +125,13 @@ function asObject(v: unknown, path: string): Record<string, unknown> {
 function asNumber(v: unknown, path: string): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) fail(path, 'a finite number', v);
   return v;
+}
+
+/** A sample count: the pixel mean divides by it, so a fraction or 0 gives a wrong picture. */
+function asPositiveInt(v: unknown, path: string): number {
+  const n = asNumber(v, path);
+  if (!Number.isInteger(n) || n < 1) fail(path, 'a positive integer', n);
+  return n;
 }
 
 function asString(v: unknown, path: string): string {
@@ -350,7 +373,7 @@ export function parseScene(json: unknown): SceneDescription {
   const defaults: SceneRenderDefaults = {
     width: rd['width'] === undefined ? 480 : asNumber(rd['width'], '$.render.width'),
     height: rd['height'] === undefined ? 360 : asNumber(rd['height'], '$.render.height'),
-    spp: rd['spp'] === undefined ? 64 : asNumber(rd['spp'], '$.render.spp'),
+    spp: rd['spp'] === undefined ? 64 : asPositiveInt(rd['spp'], '$.render.spp'),
     maxDepth: rd['maxDepth'] === undefined ? 32 : asNumber(rd['maxDepth'], '$.render.maxDepth'),
     seed: rd['seed'] === undefined ? 1 : asNumber(rd['seed'], '$.render.seed'),
     toneMapping: (tone as ToneMapOp | undefined) ?? 'linear',

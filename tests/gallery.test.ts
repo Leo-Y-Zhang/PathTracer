@@ -6,7 +6,7 @@ import { decodePng, toneMap } from '../src/png.js';
 
 // The README says `npm run render:all` reproduces the committed gallery. A full
 // gallery render takes minutes; two rows of each scene at its full settings take
-// a second or two and are enough, because a pixel depends only on (x, y, spp,
+// a few seconds and are enough, because a pixel depends only on (x, y, spp,
 // seed) and the scene. A change to the rendering that leaves the committed
 // pictures behind fails here.
 const ROWS = 2;
