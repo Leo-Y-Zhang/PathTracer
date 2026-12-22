@@ -29,6 +29,8 @@ options:
   --workers <n>      render with n worker threads (default: 1; output is identical)
 `;
 
+const OPTIONS = ['--out', '--spp', '--seed', '--width', '--height', '--max-depth', '--workers'];
+
 function fail(msg: string): never {
   process.stderr.write(`error: ${msg}\n`);
   process.exit(1);
@@ -55,6 +57,7 @@ export async function main(argv: readonly string[]): Promise<void> {
   for (let i = 2; i < args.length; i += 2) {
     const key = args[i]!;
     if (!key.startsWith('--')) fail(`unexpected argument "${key}"`);
+    if (!OPTIONS.includes(key)) fail(`unknown option ${key}\n${USAGE}`);
     const value = args[i + 1];
     if (value === undefined) fail(`missing value for ${key}`);
     flags.set(key.slice(2), value);

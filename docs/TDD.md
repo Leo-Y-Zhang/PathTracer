@@ -53,11 +53,13 @@ in the error message.
 Validation is asymmetric, deliberately in one direction and accidentally in
 another. `roughness` is range-checked to `[0,1]`, `ior` must be finite and
 positive, `intensity` non-negative, `toneMapping` an enum. But
-**`render.width/height/spp/maxDepth/seed` are checked only for being finite
+**`render.width/height/maxDepth/seed` are checked only for being finite
 numbers**, not for being positive integers — while the same values arriving as
 CLI flags *are* integer-checked (`cli.ts: parseIntFlag`). A hand-written scene
 with `"width": 0` therefore fails later and less clearly than `--width 0` does.
-Recorded here rather than buried in a comment.
+`render.spp` must be a positive integer: the pixel mean divides by it, so 2.5 or
+0 gave a wrong picture instead of an error. Recorded here rather than buried in a
+comment.
 
 Changes to the format are **additive only**. Every field added since v0.1.0 —
 `environment`, `textures`, `toneMapping`, `exposure`, `mesh`, `transform`,
@@ -200,13 +202,13 @@ committed gallery.
 
 The one artefact that must be reverted *with* the code is `renders/`. A commit
 that changes rendering physics without regenerating the gallery leaves the
-repository self-inconsistent, and the inconsistency is invisible until someone
-runs the renders. v1.2.0 regenerated it in the same commit for exactly that
-reason.
+repository self-inconsistent. That happened after v1.2.0: two sampling fixes left
+the gallery behind. `tests/gallery.test.ts` now renders two rows of each scene and
+fails if they differ from the committed PNG.
 
 ## What each test can prove
 
-278 tests across 32 files. The gate is
+286 tests across 33 files. The gate is
 `npm run lint && npm run typecheck && npm run build && npx vitest run`; CI runs
 exactly that, then a 64×64 4-spp smoke render to prove the CLI end to end. Tests
 run against `dist/`, so `npm test` builds first.
@@ -237,8 +239,9 @@ out-of-range `roughness` or `ior` refused at parse time *and again* in the
 bake a garbage energy table; unknown material and texture names; `.hdr` headers
 in the wrong orientation; `environment` combined with `background`; a degenerate
 camera basis (`up` parallel to the view direction, or `position` equal to
-`lookAt`), which would otherwise emit NaN rays and a silently black image; an
-unknown CLI command; a missing scene argument.
+`lookAt`) or a focus distance of 0, which would otherwise emit NaN rays and a
+silently black image; a `render.spp` that is not a positive integer; an unknown
+CLI command or option; a missing scene argument.
 
 A regression test in this repo means an *analytic* assertion wherever one
 exists. A stored image proves determinism, never correctness.

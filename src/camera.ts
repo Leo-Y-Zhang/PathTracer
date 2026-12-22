@@ -61,6 +61,9 @@ export class Camera {
     const v = cross(w, u);
 
     const focusDist = opts.focusDist ?? length(sub(opts.lookAt, opts.position));
+    // The viewport is built at this distance: 0 collapses it onto the camera
+    // (NaN rays again) and a negative one mirrors the image.
+    if (!(focusDist > 0)) throw new Error(`camera: focusDist must be positive, got ${focusDist}`);
 
     this.origin = opts.position;
     this.horizontal = scale(u, viewportWidth * focusDist);

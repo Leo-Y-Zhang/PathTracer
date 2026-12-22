@@ -13,8 +13,15 @@
 - Fixed: smooth `dielectric` glass now evaluates Schlick Fresnel on the outside
   angle when a ray leaves the medium, so internal reflection rises toward the
   critical angle as it physically does (0.245 rather than 0.04 at 40 degrees
-  inside n = 1.5). Renders with glass or a non-square `spp` change slightly;
-  the committed gallery PNGs predate both fixes.
+  inside n = 1.5). Renders with glass or a non-square `spp` change slightly.
+- The committed gallery is rendered again: it predated the two fixes above, so
+  `npm run render:all` no longer reproduced it. `tests/gallery.test.ts` renders
+  two rows of each scene and compares them with the committed PNG.
+- Fixed: the CLI refuses an option it does not know. It used to ignore it and
+  render with the scene's defaults.
+- Fixed: `camera.focusDist` must be positive (0 gave NaN rays and a black image,
+  a negative one a mirrored image) and `render.spp` a positive integer (2.5 took
+  three samples and divided by 2.5).
 
 ## v1.2.0 (2026-07-31)
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG_SIGNATURE } from '../src/png.js';
@@ -67,6 +67,21 @@ describe('CLI end-to-end (requires npm run build)', () => {
     const { status, stderr } = run(['render', 'no-such-scene.json']);
     expect(status).toBe(1);
     expect(stderr).toContain('cannot read scene');
+  });
+
+  it('rejects a flag it does not know instead of rendering with the defaults', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pathtracer-'));
+    try {
+      const out = join(dir, 'typo.png');
+      const { status, stderr } = run([
+        'render', 'tests/fixtures/tiny.json', '--out', out, '--samples', '2',
+      ]);
+      expect(status).toBe(1);
+      expect(stderr).toContain('unknown option --samples');
+      expect(existsSync(out)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('rejects a non-integer --spp', () => {
