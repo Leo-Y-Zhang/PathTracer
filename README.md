@@ -95,7 +95,7 @@ the analytic sky, with depth of field and ACES tone mapping.*
 git clone https://github.com/Leo-Y-Zhang/PathTracer.git
 cd PathTracer
 npm ci
-npm test          # builds, then runs 286 tests (33 suites)
+npm test          # builds, then runs 293 tests (34 suites)
 npm run typecheck # strict tsc --noEmit (separate from npm test)
 ```
 
@@ -182,7 +182,7 @@ Tests validate physics against analytic ground truth, not snapshots:
 | **PNG format** (`tests/png.test.ts`) | signature, IHDR dimensions, chunk CRCs vs known answers, DEFLATE roundtrip |
 
 ```bash
-npm test          # 286 tests
+npm test          # 293 tests
 npx tsc --noEmit  # strict, noUncheckedIndexedAccess
 ```
 
@@ -224,7 +224,7 @@ src/
 scenes/               committed scenes (cornell, spheres, night, showcase, skylight)
 assets/               committed .hdr + .obj, regenerated exactly by assets:all
 renders/              committed gallery PNGs, reproducible via render:all
-tests/                33 suites / 286 tests, including the furnace + NEE + GGX + environment validations
+tests/                34 suites / 293 tests, including the furnace + NEE + GGX + environment validations
 ```
 
 ### Scene format
@@ -254,6 +254,8 @@ Documented in full in the header of `src/scene.ts`. Shape:
 
 ## Design documents
 
+- [PRINCIPLES.md](PRINCIPLES.md) - one page: what it promises, the rules of the code,
+  and what could go wrong without anybody noticing.
 - [docs/PRD.md](docs/PRD.md) - the problem, who it is for, what is deliberately
   out of scope, and the alternatives that were rejected (with the reasons).
 - [docs/TDD.md](docs/TDD.md) - the architecture as built: data model, the three

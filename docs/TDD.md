@@ -208,7 +208,7 @@ fails if they differ from the committed PNG.
 
 ## What each test can prove
 
-286 tests across 33 files. The gate is
+293 tests across 34 files. The gate is
 `npm run lint && npm run typecheck && npm run build && npx vitest run`; CI runs
 exactly that, then a 64×64 4-spp smoke render to prove the CLI end to end. Tests
 run against `dist/`, so `npm test` builds first.
