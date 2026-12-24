@@ -109,6 +109,40 @@ describe('decodePng', () => {
     ]);
     expect(() => decodePng(png)).toThrow(/too short/);
   });
+
+  it('stops unpacking at the size the header allows', () => {
+    // One pixel that unpacks to 64 MB. The refusal must come from the unpacker
+    // itself (its error is the cause), not from a look at what it unpacked.
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(1, 0);
+    ihdr.writeUInt32BE(1, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 2;
+    const png = Buffer.concat([
+      Buffer.from(PNG_SIGNATURE),
+      frameChunk('IHDR', ihdr),
+      frameChunk('IDAT', deflateSync(Buffer.alloc(64 * 1024 * 1024))),
+      frameChunk('IEND', new Uint8Array(0)),
+    ]);
+    let error: unknown;
+    try {
+      decodePng(png);
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toMatchObject({
+      message: 'PNG data too long: the header allows 4 bytes',
+      cause: { code: 'ERR_BUFFER_TOO_LARGE' },
+    });
+  });
+
+  it('refuses a header that claims more than one buffer can hold', () => {
+    const png = Buffer.from(encodePng(1, 1, new Uint8Array(3)));
+    png.writeUInt32BE(0xffffffff, 16);
+    png.writeUInt32BE(0xffffffff, 20);
+    png.writeUInt32BE(crc32(png.subarray(12, 29)), 29);
+    expect(() => decodePng(png)).toThrow('PNG too large: 4294967295x4294967295');
+  });
 });
 
 describe('ImageTexture', () => {

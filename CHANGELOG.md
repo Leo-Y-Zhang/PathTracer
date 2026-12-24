@@ -22,6 +22,14 @@
 - Fixed: `camera.focusDist` must be positive (0 gave NaN rays and a black image,
   a negative one a mirrored image) and `render.spp` a positive integer (2.5 took
   three samples and divided by 2.5).
+- Fixed: a scene is refused, with the place in the file, when it holds an unknown
+  field, an albedo or texture colour outside `[0, 1]`, a thing without a size
+  (radius, scale, width or height 0, a `max` not above its `min`, a triangle with
+  its corners in line) or a `render.maxDepth` that is not a positive integer. All of
+  these ended with success and a wrong or black picture.
+- Fixed: a scene's `name` can no longer lead the default output out of `renders/`.
+- Fixed: the PNG decoder unpacks no more than the header allows. One pixel in a
+  389 KB file used to take 400 MB.
 
 ## v1.2.0 (2026-07-31)
 

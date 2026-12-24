@@ -52,8 +52,12 @@
  * }
  *
  * Paths are relative to the directory the renderer runs in.
+ *
+ * Refused, with the place in the file: a field that is not listed above, an
+ * albedo or texture colour outside [0, 1], an object or picture without a
+ * size, and a name that cannot be a file name.
  */
-import { lerp, normalize, vec3, type Vec3 } from './vec3.js';
+import { cross, lengthSq, lerp, normalize, sub, vec3, type Vec3 } from './vec3.js';
 import type { Hittable } from './hittable.js';
 import { HittableList } from './hittable.js';
 import { BVHNode } from './bvh.js';
@@ -127,7 +131,7 @@ function asNumber(v: unknown, path: string): number {
   return v;
 }
 
-/** A sample count: the pixel mean divides by it, so a fraction or 0 gives a wrong picture. */
+/** A count of samples, pixels or bounces: a fraction or 0 gives a wrong picture or none. */
 function asPositiveInt(v: unknown, path: string): number {
   const n = asNumber(v, path);
   if (!Number.isInteger(n) || n < 1) fail(path, 'a positive integer', n);
@@ -156,17 +160,63 @@ function asVec2(v: unknown, path: string): [number, number] {
   return [asNumber(v[0], `${path}[0]`), asNumber(v[1], `${path}[1]`)];
 }
 
+/** Refuse a field that is not in the format: a misspelt one would be ignored in silence. */
+function onlyFields(o: Record<string, unknown>, path: string, known: string): void {
+  const names = known.split(' ');
+  for (const key of Object.keys(o)) {
+    if (!names.includes(key)) {
+      throw new Error(`scene: ${path}.${key}: unknown field, expected one of ${names.join(' | ')}`);
+    }
+  }
+}
+
+/** A share of the arriving light: above 1 a surface would give back more than it gets. */
+function asReflectance(v: unknown, path: string): Vec3 {
+  const c = asVec3(v, path);
+  [c.x, c.y, c.z].forEach((n, i) => {
+    if (n < 0 || n > 1) fail(`${path}[${i}]`, 'a number in [0, 1]', n);
+  });
+  return c;
+}
+
+/** Every `max` must lie above its `min`; otherwise no ray can ever hit the object. */
+function checkExtent(min: readonly number[], max: readonly number[], path: string): void {
+  min.forEach((lo, i) => {
+    if (!(max[i]! > lo)) fail(`${path}.max[${i}]`, `a number above min[${i}] (${lo})`, max[i]);
+  });
+}
+
+function asNonZero(v: unknown, path: string): number {
+  const n = asNumber(v, path);
+  if (n === 0) fail(path, 'a number other than 0', n);
+  return n;
+}
+
+/** The default output is `renders/<name>.png`, so the name must not lead anywhere else. */
+function asFileName(v: unknown, path: string): string {
+  const s = asString(v, path);
+  if (/[/\\:\p{Cc}]/u.test(s)) fail(path, 'a name without / \\ : or control characters', s);
+  return s;
+}
+
 function parseTexture(json: unknown, path: string): Texture {
   const t = asObject(json, path);
   const type = asString(t['type'], `${path}.type`);
   switch (type) {
     case 'solid':
-      return new SolidColor(asVec3(t['color'], `${path}.color`));
+      onlyFields(t, path, 'type color');
+      return new SolidColor(asReflectance(t['color'], `${path}.color`));
     case 'checker': {
-      const squares = t['squares'] === undefined ? 8 : asNumber(t['squares'], `${path}.squares`);
-      return new CheckerTexture(asVec3(t['a'], `${path}.a`), asVec3(t['b'], `${path}.b`), squares);
+      onlyFields(t, path, 'type a b squares');
+      const squares = t['squares'] === undefined ? 8 : asNonZero(t['squares'], `${path}.squares`);
+      return new CheckerTexture(
+        asReflectance(t['a'], `${path}.a`),
+        asReflectance(t['b'], `${path}.b`),
+        squares,
+      );
     }
     case 'image': {
+      onlyFields(t, path, 'type path');
       const file = asString(t['path'], `${path}.path`);
       return ImageTexture.fromPng(readFileSync(file));
     }
@@ -184,31 +234,38 @@ function parseMaterial(
   const type = asString(m['type'], `${path}.type`);
   switch (type) {
     case 'lambertian':
-      return new Lambertian(asVec3(m['albedo'], `${path}.albedo`));
+      onlyFields(m, path, 'type albedo');
+      return new Lambertian(asReflectance(m['albedo'], `${path}.albedo`));
     case 'textured_lambertian': {
+      onlyFields(m, path, 'type texture');
       const texName = asString(m['texture'], `${path}.texture`);
       const tex = textures.get(texName);
       if (!tex) throw new Error(`scene: ${path}.texture: unknown texture "${texName}"`);
       return new TexturedLambertian(tex);
     }
     case 'metal': {
+      onlyFields(m, path, 'type albedo roughness');
       const roughness = m['roughness'] === undefined ? 0 : asNumber(m['roughness'], `${path}.roughness`);
       if (roughness < 0 || roughness > 1) fail(`${path}.roughness`, 'a number in [0, 1]', roughness);
-      return new Metal(asVec3(m['albedo'], `${path}.albedo`), roughness);
+      return new Metal(asReflectance(m['albedo'], `${path}.albedo`), roughness);
     }
     case 'dielectric':
+      onlyFields(m, path, 'type ior');
       return new Dielectric(asIor(m['ior'], `${path}.ior`));
     case 'rough_dielectric': {
+      onlyFields(m, path, 'type ior roughness');
       const roughness = m['roughness'] === undefined ? 0.2 : asNumber(m['roughness'], `${path}.roughness`);
       if (roughness < 0 || roughness > 1) fail(`${path}.roughness`, 'a number in [0, 1]', roughness);
       return new GGXDielectric(asIor(m['ior'], `${path}.ior`), roughness);
     }
     case 'ggx': {
+      onlyFields(m, path, 'type albedo roughness');
       const roughness = m['roughness'] === undefined ? 0.2 : asNumber(m['roughness'], `${path}.roughness`);
       if (roughness < 0 || roughness > 1) fail(`${path}.roughness`, 'a number in [0, 1]', roughness);
-      return new GGXConductor(asVec3(m['albedo'], `${path}.albedo`), roughness);
+      return new GGXConductor(asReflectance(m['albedo'], `${path}.albedo`), roughness);
     }
     case 'emissive': {
+      onlyFields(m, path, 'type color intensity');
       const intensity = m['intensity'] === undefined ? 1 : asNumber(m['intensity'], `${path}.intensity`);
       return new Emissive(asVec3(m['color'], `${path}.color`), intensity);
     }
@@ -237,37 +294,59 @@ function parseObject(
   };
   switch (type) {
     case 'sphere':
-      return new Sphere(asVec3(o['center'], `${path}.center`), asNumber(o['radius'], `${path}.radius`), mat());
+      onlyFields(o, path, 'type center radius material');
+      // A negative radius is a sphere seen from inside: its normals point inwards.
+      return new Sphere(asVec3(o['center'], `${path}.center`), asNonZero(o['radius'], `${path}.radius`), mat());
     case 'rect': {
+      onlyFields(o, path, 'type plane min max k material');
       const plane = asString(o['plane'], `${path}.plane`);
       if (plane !== 'xy' && plane !== 'xz' && plane !== 'yz') {
         fail(`${path}.plane`, 'one of xy | xz | yz', plane);
       }
       const [a0, b0] = asVec2(o['min'], `${path}.min`);
       const [a1, b1] = asVec2(o['max'], `${path}.max`);
+      checkExtent([a0, b0], [a1, b1], path);
       return new Rect(plane as RectPlane, a0, b0, a1, b1, asNumber(o['k'], `${path}.k`), mat());
     }
-    case 'box':
-      return new Box(asVec3(o['min'], `${path}.min`), asVec3(o['max'], `${path}.max`), mat());
-    case 'triangle':
-      return new Triangle(
-        asVec3(o['v0'], `${path}.v0`),
-        asVec3(o['v1'], `${path}.v1`),
-        asVec3(o['v2'], `${path}.v2`),
-        mat(),
-      );
+    case 'box': {
+      onlyFields(o, path, 'type min max material');
+      const min = asVec3(o['min'], `${path}.min`);
+      const max = asVec3(o['max'], `${path}.max`);
+      checkExtent([min.x, min.y, min.z], [max.x, max.y, max.z], path);
+      return new Box(min, max, mat());
+    }
+    case 'triangle': {
+      onlyFields(o, path, 'type v0 v1 v2 material');
+      const v0 = asVec3(o['v0'], `${path}.v0`);
+      const v1 = asVec3(o['v1'], `${path}.v1`);
+      const v2 = asVec3(o['v2'], `${path}.v2`);
+      const e1 = sub(v1, v0);
+      const e2 = sub(v2, v0);
+      // Relative to the edges, so that a tiny triangle passes and corners in line do not.
+      if (!(lengthSq(cross(e1, e2)) > 1e-24 * lengthSq(e1) * lengthSq(e2))) {
+        fail(path, 'a triangle whose corners are not in line', [o['v0'], o['v1'], o['v2']]);
+      }
+      return new Triangle(v0, v1, v2, mat());
+    }
     case 'mesh': {
+      onlyFields(o, path, 'type path material');
       const file = asString(o['path'], `${path}.path`);
       const tris = loadObjTriangles(readFileSync(file, 'utf8'), mat());
       return tris.length > 0 ? BVHNode.build(tris) : new HittableList([]);
     }
     case 'transform': {
+      onlyFields(o, path, 'type object translate rotate scale');
       const child = parseObject(o['object'], `${path}.object`, materials);
       const opts: TransformOpts = {};
       if (o['translate'] !== undefined) opts.translate = asVec3(o['translate'], `${path}.translate`);
       if (o['rotate'] !== undefined) opts.rotate = asVec3(o['rotate'], `${path}.rotate`);
       if (o['scale'] !== undefined) {
-        opts.scale = typeof o['scale'] === 'number' ? o['scale'] : asVec3(o['scale'], `${path}.scale`);
+        if (typeof o['scale'] === 'number') {
+          opts.scale = asNonZero(o['scale'], `${path}.scale`);
+        } else {
+          opts.scale = asVec3(o['scale'], `${path}.scale`);
+          [opts.scale.x, opts.scale.y, opts.scale.z].forEach((n, i) => asNonZero(n, `${path}.scale[${i}]`));
+        }
       }
       return Transform.build(child, opts);
     }
@@ -288,10 +367,12 @@ function parseBackground(json: unknown, path: string): Background {
   const b = asObject(json, path);
   const type = asString(b['type'], `${path}.type`);
   if (type === 'solid') {
+    onlyFields(b, path, 'type color');
     const c = asVec3(b['color'], `${path}.color`);
     return () => c;
   }
   if (type === 'gradient') {
+    onlyFields(b, path, 'type top bottom');
     const top = asVec3(b['top'], `${path}.top`);
     const bottom = asVec3(b['bottom'], `${path}.bottom`);
     return (r) => {
@@ -300,6 +381,7 @@ function parseBackground(json: unknown, path: string): Background {
     };
   }
   if (type === 'sky') {
+    onlyFields(b, path, 'type sun sunColor sunIntensity sunAngle zenith horizon ground');
     return skyBackground({
       sunDirection: asVec3(b['sun'], `${path}.sun`),
       sunColor: b['sunColor'] === undefined ? vec3(1, 0.95, 0.85) : asVec3(b['sunColor'], `${path}.sunColor`),
@@ -320,8 +402,10 @@ function parseEnvironment(json: unknown, path: string): EnvironmentLight {
   if (intensity < 0) fail(`${path}.intensity`, 'a non-negative number', intensity);
   switch (type) {
     case 'image':
+      onlyFields(e, path, 'type path intensity');
       return EnvironmentMap.fromHdr(readFileSync(asString(e['path'], `${path}.path`)), intensity);
     case 'constant':
+      onlyFields(e, path, 'type color intensity');
       return new ConstantEnvironment(asVec3(e['color'], `${path}.color`), intensity);
     default:
       fail(`${path}.type`, 'one of image | constant', type);
@@ -343,8 +427,10 @@ export function cameraFor(scene: SceneDescription, width: number, height: number
 
 export function parseScene(json: unknown): SceneDescription {
   const root = asObject(json, '$');
+  onlyFields(root, '$', 'name camera background environment render textures materials objects');
 
   const cam = asObject(root['camera'], '$.camera');
+  onlyFields(cam, '$.camera', 'position lookAt up vfov aperture focusDist');
   const camera: SceneCamera = {
     position: asVec3(cam['position'], '$.camera.position'),
     lookAt: asVec3(cam['lookAt'], '$.camera.lookAt'),
@@ -366,15 +452,16 @@ export function parseScene(json: unknown): SceneDescription {
     : parseBackground(root['background'], '$.background');
 
   const rd = root['render'] === undefined ? {} : asObject(root['render'], '$.render');
+  onlyFields(rd, '$.render', 'width height spp maxDepth seed toneMapping exposure');
   const tone = rd['toneMapping'];
   if (tone !== undefined && tone !== 'linear' && tone !== 'reinhard' && tone !== 'aces') {
     fail('$.render.toneMapping', 'one of linear | reinhard | aces', tone);
   }
   const defaults: SceneRenderDefaults = {
-    width: rd['width'] === undefined ? 480 : asNumber(rd['width'], '$.render.width'),
-    height: rd['height'] === undefined ? 360 : asNumber(rd['height'], '$.render.height'),
+    width: rd['width'] === undefined ? 480 : asPositiveInt(rd['width'], '$.render.width'),
+    height: rd['height'] === undefined ? 360 : asPositiveInt(rd['height'], '$.render.height'),
     spp: rd['spp'] === undefined ? 64 : asPositiveInt(rd['spp'], '$.render.spp'),
-    maxDepth: rd['maxDepth'] === undefined ? 32 : asNumber(rd['maxDepth'], '$.render.maxDepth'),
+    maxDepth: rd['maxDepth'] === undefined ? 32 : asPositiveInt(rd['maxDepth'], '$.render.maxDepth'),
     seed: rd['seed'] === undefined ? 1 : asNumber(rd['seed'], '$.render.seed'),
     toneMapping: (tone as ToneMapOp | undefined) ?? 'linear',
     exposure: rd['exposure'] === undefined ? 1 : asNumber(rd['exposure'], '$.render.exposure'),
@@ -406,7 +493,7 @@ export function parseScene(json: unknown): SceneDescription {
   );
 
   return {
-    name: root['name'] === undefined ? 'scene' : asString(root['name'], '$.name'),
+    name: root['name'] === undefined ? 'scene' : asFileName(root['name'], '$.name'),
     camera,
     background,
     world,

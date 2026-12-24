@@ -41,7 +41,7 @@ in the error message.
 
 | Key | Required | Notes |
 |---|---|---|
-| `name` | no | Defaults to `"scene"`; used for the default output filename. |
+| `name` | no | Defaults to `"scene"`; used for the default output filename, so `/`, `\`, `:` and control characters are refused. |
 | `camera` | **yes** | `position`, `lookAt`, `vfov` required; `up` (default `+Y`), `aperture` (default 0), `focusDist` (default `\|lookAt-position\|`) optional. |
 | `background` | no | `[r,g,b]`, or `{type: solid\|gradient\|sky}`. Absent ⇒ black. **Mutually exclusive with `environment`** — both present throws, because escaping rays would have two sources of truth. |
 | `environment` | no | `{type: image, path, intensity}` (equirectangular `.hdr`) or `{type: constant, color, intensity}`. Unlike `background` this is *both* the miss shader and an NEE-sampled light. |
@@ -50,23 +50,24 @@ in the error message.
 | `materials` | no | Named map: `lambertian`, `textured_lambertian`, `metal`, `dielectric`, `rough_dielectric`, `ggx`, `emissive`. |
 | `objects` | **yes** | Array of `sphere`, `rect`, `box`, `triangle`, `mesh` (OBJ), `transform` (recursive wrapper). |
 
-Validation is asymmetric, deliberately in one direction and accidentally in
-another. `roughness` is range-checked to `[0,1]`, `ior` must be finite and
-positive, `intensity` non-negative, `toneMapping` an enum. But
-**`render.width/height/maxDepth/seed` are checked only for being finite
-numbers**, not for being positive integers — while the same values arriving as
-CLI flags *are* integer-checked (`cli.ts: parseIntFlag`). A hand-written scene
-with `"width": 0` therefore fails later and less clearly than `--width 0` does.
-`render.spp` must be a positive integer: the pixel mean divides by it, so 2.5 or
-0 gave a wrong picture instead of an error. Recorded here rather than buried in a
-comment.
+A scene that says something the renderer cannot mean is refused, because the
+alternative is a wrong picture and exit code 0. A field that is not in the format
+is an error. `roughness` and every reflected colour (`albedo`, `solid` and
+`checker` colours) lie in `[0,1]`, `ior` is finite and positive, the environment's
+`intensity` is non-negative, `toneMapping` is an enum, and
+`render.width/height/spp/maxDepth` are positive integers like the CLI flags. A thing
+without a size is refused: radius or scale 0, a `max` that is not above its `min`,
+a triangle with its corners in line. A negative radius stays legal: it is a sphere
+seen from inside, the inner wall of a glass bubble. `render.seed` is checked only
+for being a finite number (`tests/scene_refusals.test.ts`).
 
 Changes to the format are **additive only**. Every field added since v0.1.0 —
 `environment`, `textures`, `toneMapping`, `exposure`, `mesh`, `transform`,
 `rough_dielectric` — has a default reproducing the previous behaviour, so every
-scene ever written still parses. The one deliberately non-additive rule, that
-`environment` and `background` may not both appear, arrived with `environment`
-itself and so cannot break an older scene.
+scene that rendered what it says still parses. Two rules are deliberately not
+additive: `environment` and `background` may not both appear, which arrived with
+`environment` itself and so cannot break an older scene; and the refusals above,
+which stop only scenes whose picture was already wrong.
 
 Rendered *output* is a separate question. v1.2.0 changed what `ggx` means — it
 now compensates for multiple scattering by default — which changes the pixels of
@@ -165,10 +166,10 @@ barrel and are imported directly where needed.
 | Boundary | What crosses it | Handling |
 |---|---|---|
 | Scene JSON → parser | Arbitrary untyped `unknown` | Fully validated by hand-written guards; every failure names its JSON path. No `as` casts on unvalidated input, no `JSON.parse` result trusted. |
-| Scene JSON → filesystem | `environment.path`, `textures[].path`, mesh `path` | Passed **directly** to `readFileSync` with no allow-list and no confinement to the repo. A scene file can name any path the user can read. Contents are then decoded as HDR/PNG/OBJ and a mismatch throws, so this is a read-attempt primitive, not an exfiltration one. **Treat a scene file as a script you are choosing to run.** |
+| Scene JSON → filesystem | `environment.path`, `textures[].path`, mesh `path` | Passed **directly** to `readFileSync` with no allow-list and no confinement to the repo. A scene file can name any path the user can read. Contents are then decoded as HDR/PNG/OBJ (a PNG is unpacked only as far as its header allows) and a mismatch throws, so this is a read-attempt primitive, not an exfiltration one. **Treat a scene file as a script you are choosing to run.** |
 | Scene JSON → memory | `render.width/height/spp` | Unbounded. `width·height·3` doubles are allocated up front; a scene may exhaust memory. Accepted for a local tool — see the PRD. |
 | Parent → worker thread | `sceneJson`, `settings`, band bounds | Structured-cloned. The worker re-validates by re-parsing, so a worker never trusts a pre-parsed graph. |
-| Renderer → filesystem | The `--out` PNG | The only write. Parent directories are created. |
+| Renderer → filesystem | The `--out` PNG | The only write. Parent directories are created. Without `--out` it is `renders/<name>.png`, and a name that could lead elsewhere is refused. |
 
 Asset paths resolve against the **process working directory**, not against the
 scene file's directory. `scenes/skylight.json` names `assets/sky.hdr`, so it
