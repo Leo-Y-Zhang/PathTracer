@@ -95,7 +95,7 @@ the analytic sky, with depth of field and ACES tone mapping.*
 git clone https://github.com/Leo-Y-Zhang/PathTracer.git
 cd PathTracer
 npm ci
-npm test          # builds, then runs 489 tests (36 suites)
+npm test          # builds, then runs 495 tests (36 suites)
 npm run typecheck # strict tsc --noEmit (separate from npm test)
 ```
 
@@ -182,7 +182,7 @@ Tests validate physics against analytic ground truth, not snapshots:
 | **PNG format** (`tests/png.test.ts`) | signature, IHDR dimensions, chunk CRCs vs known answers, DEFLATE roundtrip |
 
 ```bash
-npm test          # 489 tests
+npm test          # 495 tests
 npx tsc --noEmit  # strict, noUncheckedIndexedAccess
 ```
 
@@ -225,7 +225,7 @@ src/
 scenes/               committed scenes (cornell, spheres, night, showcase, skylight)
 assets/               committed .hdr + .obj, regenerated exactly by assets:all
 renders/              committed gallery PNGs, reproducible via render:all
-tests/                36 suites / 489 tests, including the furnace + NEE + GGX + environment validations
+tests/                36 suites / 495 tests, including the furnace + NEE + GGX + environment validations
 ```
 
 ### Scene format

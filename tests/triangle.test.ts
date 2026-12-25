@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { vec3 } from '../src/vec3.js';
+import { add, normalize, scale, sub, vec3 } from '../src/vec3.js';
+import { Rng } from '../src/rng.js';
 import { ray } from '../src/ray.js';
 import { Triangle } from '../src/geometry/triangle.js';
 import { Transform } from '../src/geometry/transform.js';
@@ -58,5 +59,27 @@ describe('Triangle intersection (Moller-Trumbore)', () => {
     const scaled = Transform.build(small, { scale: 1 / edge, rotate: vec3(0, 90, 0) });
     const hit = scaled.hit(ray(vec3(5, 0.25, -0.25), vec3(-1, 0, 0)), 1e-4, Infinity);
     expect(hit?.t).toBeCloseTo(5, 9);
+  });
+
+  it('is hit by a slanted ray however large it is scaled', () => {
+    const small = new Triangle(vec3(-1e-11, -1e-11, 0), vec3(1e-11, -1e-11, 0), vec3(0, 1e-11, 0), mat);
+    const scaled = Transform.build(small, { scale: 1e11 });
+    // 1 up for every 50 along
+    const hit = scaled.hit(ray(vec3(50, 0, 1), normalize(vec3(-50, 0, -1))), 1e-4, Infinity);
+    expect(hit?.t).toBeCloseTo(Math.sqrt(2501), 9);
+  });
+
+  it('is missed by every ray that runs in its plane', () => {
+    // None of its edges follows an axis, so the plane is met only up to rounding.
+    const [v0, v1, v2] = [vec3(0.3, 0.1, 0.7), vec3(1.1, 0.9, -0.2), vec3(-0.4, 1.3, 0.5)];
+    const tilted = new Triangle(v0, v1, v2, mat);
+    const rng = new Rng(1);
+    for (let i = 0; i < 2000; i++) {
+      const angle = rng.range(0, 2 * Math.PI);
+      const along = add(scale(sub(v1, v0), Math.cos(angle)), scale(sub(v2, v0), Math.sin(angle)));
+      const middle = scale(add(add(v0, v1), v2), 1 / 3);
+      const r = ray(sub(middle, scale(along, 3)), normalize(along));
+      expect(tilted.hit(r, 1e-4, Infinity)).toBeNull();
+    }
   });
 });

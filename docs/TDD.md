@@ -56,34 +56,38 @@ row per field with its lawful range, and `parseScene` reads every field through 
 
 | Fields | Lawful |
 | :-- | :-- |
-| `position`, `lookAt`, `center`, `v0` to `v2`, `translate`, `k`, `min` and `max` of a `box` | -1e11 to 1e11 |
-| `min` and `max` of a `rect` | -1e100 to 1e100 |
-| `radius`, `scale` | 1e-10 to 1e11, or the same below 0: a ball seen from inside, a mirror |
-| `ior` | 1e-10 to 1e11 |
-| `up`, `sun` | any direction with a length (1e-100 to 1e100) |
+| `position`, `lookAt`, `center`, `v0` to `v2`, `translate`, `k`, `min` and `max` of a `box` | -2.5e11 to 2.5e11, so that the Sun in metres fits |
+| `min` and `max` of a `rect` | -1e150 to 1e150 |
+| `radius` | 1e-10 to 2.5e11, or the same below 0: a ball seen from inside |
+| `scale` | 1e-30 to 1e30, or the same below 0: a mirror |
+| `ior` | 1e-150 to 1e150 |
+| `up`, `sun` | any direction with a length (1e-150 to 1e150) |
 | `vfov` | above 0 and below 180 degrees (by 1e-9) |
-| `aperture`, `focusDist` | 0 to 1e11, 1e-10 to 1e100 |
+| `aperture`, `focusDist` | 0 to 2.5e11, 1e-10 to 1e150 |
 | `color` of a light or background, `top`, `bottom`, `sunColor`, `zenith`, `horizon`, `ground`, `intensity`, `sunIntensity` | 0 to 1e30 |
 | `exposure` | 1e-30 to 1e30 |
 | `sunAngle` | 0 to pi |
 | `albedo`, `roughness`, colours of a `solid` or `checker` texture | 0 to 1 |
-| `squares` | 1e-10 to 1e12, or the same below 0 |
+| `squares` | 1e-10 to 1e15, or the same below 0 |
 | `rotate` | -1e12 to 1e12 degrees |
 | `width`, `height`; `spp`, `maxDepth` | whole numbers from 1 to 2^31 - 1; to 2^53 - 1 |
 | `seed` | -(2^53 - 1) to 2^53 - 1 |
 
 A field that is not in the table is an error. `parseScene` adds what one field alone
 cannot tell: a `max` must lie above its `min`, the corners of a triangle must not lie in
-line, a mesh needs at least one face with an area, and a camera must not look at itself
-or along its own `up`. `tests/scene_fields.test.ts` walks the whole table.
+line, a mesh needs at least one face with an area, a camera must not look at itself
+or along its own `up`, and a transform must not take a thing further out than 5e11.
+`tests/scene_fields.test.ts` walks the whole table.
 
 Changes to the format are **additive only**. Every field added since v0.1.0 —
 `environment`, `textures`, `toneMapping`, `exposure`, `mesh`, `transform`,
-`rough_dielectric` — has a default reproducing the previous behaviour, so every
-scene that rendered what it says still parses. Two rules are deliberately not
-additive: `environment` and `background` may not both appear, which arrived with
-`environment` itself and so cannot break an older scene; and the refusals above,
-which stop only scenes whose picture was already wrong.
+`rough_dielectric` — has a default reproducing the previous behaviour, so an older
+scene that keeps to the fields and ranges above still parses. Two rules are
+deliberately not additive: `environment` and `background` may not both appear, which
+arrived with `environment` itself and so cannot break an older scene; and the refusals
+above. Most of them stop a scene whose picture was wrong. Some stop a scene that was
+drawn right: one with a note such as `_comment`, one whose `name` holds a colon even
+when `--out` is given, and one with a lamp or a floor further out than 2.5e11.
 
 Rendered *output* is a separate question. v1.2.0 changed what `ggx` means — it
 now compensates for multiple scattering by default — which changes the pixels of
@@ -225,7 +229,7 @@ fails if they differ from the committed PNG.
 
 ## What each test can prove
 
-489 tests across 36 files. The gate is
+495 tests across 36 files. The gate is
 `npm run lint && npm run typecheck && npm run build && npx vitest run`; CI runs
 exactly that, then a 64×64 4-spp smoke render to prove the CLI end to end. Tests
 run against `dist/`, so `npm test` builds first.

@@ -24,21 +24,34 @@ export type Field = { readonly optional?: true } & (
 );
 export type Fields = Readonly<Record<string, Field>>;
 
-/** Up to here a surface is lit right. At 1e12 neighbouring numbers lie 1e-4 apart, as far as a ray starts off it. */
-const COORDINATE: Range = { low: -1e11, high: 1e11 };
-/** How far a wall reaches. Rounding runs along the wall there and does no harm; the squares must stay finite. */
-const EXTENT: Range = { low: -1e100, high: 1e100 };
+/**
+ * How far out a lit surface is still lit right. A ray starts 1e-4 off a surface, and out there rounding is as long.
+ * Measured on grey balls, boxes and slanted triangles that should show 0.5 of the white around them: at 2.5e11 the
+ * worst shows 0.485, at 5e11 0.44, at 1e12 0.34. The Sun in metres (1.496e11) is inside. A lamp, or a floor whose near
+ * part is at the origin, would be drawn right further out too, but a coordinate does not tell what it belongs to.
+ */
+const COORDINATE: Range = { low: -2.5e11, high: 2.5e11 };
+/** A ball at the end of the coordinates may reach this far, and so may a thing that a transform moves or scales. */
+export const REACH = 2 * COORDINATE.high;
+/** Right up to 1e150, black or bent at 1e160, where a square is no longer a number. */
+const FAR = 1e150;
+/** How far a wall reaches. Rounding runs along the wall there and does no harm. */
+const EXTENT: Range = { low: -FAR, high: FAR };
 /** Nothing is seen from nearer than 1e-4, and beside the square of that the square of a smaller size is lost. */
-const SIZE: Range = { low: 1e-10, high: 1e11 };
-/** A radius below zero is a ball seen from inside, a scale below zero a mirror. */
-const SIGNED_SIZE: Range = { ...SIZE, mirrored: true };
+const SIZE: Range = { low: 1e-10, high: COORDINATE.high };
+/** A radius below zero is a ball seen from inside. */
+const RADIUS: Range = { ...SIZE, mirrored: true };
+/** Below zero it mirrors. It may turn light years into metres; what it blows up too far, `parseScene` refuses. */
+const SCALE: Range = { low: 1e-30, high: 1e30, mirrored: true };
+/** Far from 1 on either side the glass is a mirror, and stays one. */
+const IOR: Range = { low: 1 / FAR, high: FAR };
 /** 0 is a light switched off. Colour, intensity and exposure multiply, and the tone curve squares them. */
 const LIGHT: Range = { low: 0, high: 1e30 };
 /** A share of the arriving light: above 1 a surface would give back more than it gets. */
 const SHARE: Range = { low: 0, high: 1 };
 const COUNT: Range = { low: 1, high: Number.MAX_SAFE_INTEGER, whole: true };
-/** From 1e16 on every number is even and the pattern is gone. Below zero it is the same pattern. */
-const SQUARES: Range = { low: 1e-10, high: 1e12, mirrored: true };
+/** At 1e15 the squares still mix to grey; at 1e16 every number is even and one colour is left. Below 0: the same. */
+const SQUARES: Range = { low: 1e-10, high: 1e15, mirrored: true };
 /** A PNG cannot be wider or higher. */
 const PIXELS: Range = { low: 1, high: 2 ** 31 - 1, whole: true };
 
@@ -46,7 +59,7 @@ const number = (range: Range) => ({ shape: 'number', range }) as const;
 const pair = (range: Range) => ({ shape: 'pair', range }) as const;
 const triple = (range: Range) => ({ shape: 'triple', range }) as const;
 /** Any length but 0; `low` and `high` hold for the length and for each part. */
-const direction = { shape: 'direction', range: { low: 1e-100, high: 1e100 } } as const;
+const direction = { shape: 'direction', range: { low: 1 / FAR, high: FAR } } as const;
 const text = { shape: 'text' } as const;
 const part = { shape: 'part' } as const;
 const choice = <const T extends readonly string[]>(...of: T) => ({ shape: 'choice', of }) as const;
@@ -70,7 +83,7 @@ export const FIELDS = {
     /** Degrees. At 0 and at 180 there is no picture. */
     vfov: number({ low: 1e-9, high: 180 - 1e-9 }),
     aperture: optional(number({ low: 0, high: SIZE.high })),
-    focusDist: optional(number({ low: SIZE.low, high: EXTENT.high })),
+    focusDist: optional(number({ low: SIZE.low, high: FAR })),
   },
   render: {
     width: optional(number(PIXELS)),
@@ -109,13 +122,13 @@ export const FIELDS = {
     lambertian: { albedo: triple(SHARE) },
     textured_lambertian: { texture: text },
     metal: { albedo: triple(SHARE), roughness: optional(number(SHARE)) },
-    dielectric: { ior: number(SIZE) },
-    rough_dielectric: { ior: number(SIZE), roughness: optional(number(SHARE)) },
+    dielectric: { ior: number(IOR) },
+    rough_dielectric: { ior: number(IOR), roughness: optional(number(SHARE)) },
     ggx: { albedo: triple(SHARE), roughness: optional(number(SHARE)) },
     emissive: { color: triple(LIGHT), intensity: optional(number(LIGHT)) },
   },
   objects: {
-    sphere: { center: triple(COORDINATE), radius: number(SIGNED_SIZE), material: text },
+    sphere: { center: triple(COORDINATE), radius: number(RADIUS), material: text },
     rect: {
       plane: choice('xy', 'xz', 'yz'),
       min: pair(EXTENT),
@@ -131,7 +144,7 @@ export const FIELDS = {
       translate: optional(triple(COORDINATE)),
       /** Degrees; beyond this the part of a turn is lost in rounding. */
       rotate: optional(triple({ low: -1e12, high: 1e12 })),
-      scale: optional({ shape: 'number or triple', range: SIGNED_SIZE } as const),
+      scale: optional({ shape: 'number or triple', range: SCALE } as const),
     },
   },
 } as const satisfies Record<string, Fields | Record<string, Fields>>;

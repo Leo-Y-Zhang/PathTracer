@@ -28,6 +28,7 @@ const png = file('texture.png', encodePng(1, 1, new Uint8Array([200, 100, 50])))
 const obj = file('model.obj', 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
 
 const ball = { type: 'sphere', center: [0, 0, 0], radius: 1, material: 'm' };
+const speck = { type: 'triangle', v0: [1e-30, 0, 0], v1: [0, 1e-30, 0], v2: [0, 0, 1e-30], material: 'm' };
 const base: Json = {
   camera: { position: [1, 2, 5], lookAt: [0, 0, 0], vfov: 40 },
   materials: { m: { type: 'lambertian', albedo: [0.5, 0.5, 0.5] } },
@@ -74,7 +75,8 @@ const EXAMPLES: Record<string, Json | Record<string, Json>> = {
     // as large as a coordinate may be, so that one far corner does not pull it into a line
     triangle: { v0: [4e10, 0, 0], v1: [0, 4e10, 0], v2: [0, 0, 4e10], material: 'm' },
     mesh: { path: obj, material: 'm' },
-    transform: { object: ball, translate: [0, 0, 0], rotate: [10, 20, 30], scale: [1, 2, 1] },
+    // so small that the largest scale brings it to size 1
+    transform: { object: speck, translate: [0, 0, 0], rotate: [10, 20, 30], scale: [1, 2, 1] },
   },
 };
 
@@ -121,13 +123,14 @@ const refusal = (json: unknown): string => {
   }
 };
 
-/** Light of a few rays through the picture; the picture itself would show a NaN as black. */
-function light(json: Json): number[] {
+/** Light of `count` rays through the picture; the picture itself would show a NaN as black. */
+function light(json: Json, count = 12): number[] {
   const s = parseScene(json);
   const camera = cameraFor(s, 4, 3);
-  return Array.from({ length: 12 }, (_, i) => {
-    const rng = pixelRng(i % 4, Math.floor(i / 4), 0, 1);
-    const ray = camera.getRay((0.5 + (i % 4)) / 4, (0.5 + Math.floor(i / 4)) / 3, rng);
+  return Array.from({ length: count }, (_, i) => {
+    const y = Math.floor(i / 4) % 3;
+    const rng = pixelRng(i % 4, y, Math.floor(i / 12), 1);
+    const ray = camera.getRay((0.5 + (i % 4)) / 4, (0.5 + y) / 3, rng);
     const c = trace(ray, s.world, s.background, rng, 8, s.lights.count > 0 ? s.lights : undefined);
     return [c.x, c.y, c.z];
   }).flat();
@@ -211,6 +214,54 @@ describe.each(PARTS)('both ends of its range and one step outside: $title', ({ g
 
     if (field.optional) expect(refusal(put(undefined))).toBe('');
     else refused(undefined, '');
+  });
+});
+
+describe('scenes in large units', () => {
+  /** Earth, Moon and Sun, with one unit of the scene so many metres long. */
+  const solar = (metres: number): Json & { objects: Json[] } => {
+    const u = (x: number): number => x / metres;
+    return {
+      camera: { position: [u(1.2e7), u(4e6), u(1.8e7)], lookAt: [0, 0, 0], vfov: 45 },
+      materials: {
+        earth: { type: 'lambertian', albedo: [0.2, 0.35, 0.7] },
+        moon: { type: 'lambertian', albedo: [0.4, 0.4, 0.4] },
+        sun: { type: 'emissive', color: [1, 0.95, 0.9], intensity: 46000 },
+      },
+      objects: [
+        { type: 'sphere', center: [0, 0, 0], radius: u(6.371e6), material: 'earth' },
+        { type: 'sphere', center: [u(-8e6), u(2e6), u(-2e6)], radius: u(1.737e6), material: 'moon' },
+        { type: 'sphere', center: [u(1.496e11), 0, 0], radius: u(6.957e8), material: 'sun' },
+      ],
+    };
+  };
+  const expectSame = (a: number[], b: number[]): void => {
+    expect(Math.max(...b)).toBeGreaterThan(0.1);
+    a.forEach((x, i) => expect(x).toBeCloseTo(b[i]!, 9));
+  };
+
+  it('Earth, Moon and Sun look the same in metres and in kilometres', () => {
+    expectSame(light(solar(1), 240), light(solar(1000), 240));
+  });
+
+  it('and when Earth and Moon are given in light years and scaled up', () => {
+    const year = 9.4607e15;
+    const small = solar(year).objects.slice(0, 2).map((object) => ({ type: 'transform', scale: year, object }));
+    expectSame(light({ ...solar(1), objects: [...small, solar(1).objects[2]!] }, 240), light(solar(1), 240));
+  });
+
+  it('a grey box at the end of the coordinates is lit right to 4 percent', () => {
+    const v = FIELDS.camera.position.range.high;
+    const box = { type: 'box', min: [-v / 3, -v / 3, -v / 3], max: [v / 3, v / 3, v / 3], material: 'm' };
+    const camera = { position: [0.97 * v, 0.9 * v, 0.8 * v], lookAt: [0, 0, 0], vfov: 20 };
+    const seen = light({ ...base, camera, objects: [box], background: [1, 1, 1] }, 12000);
+    expect(seen.reduce((a, b) => a + b) / seen.length).toBeGreaterThan(0.48);
+  });
+
+  it('a thing blown up by its scale to where its light is wrong is refused', () => {
+    const blown = (scale: number): string => refusal({ ...base, objects: [{ type: 'transform', scale, object: ball }] });
+    expect(blown(1e12)).toContain('scene: $.objects[0]: expected an object that stays within ');
+    expect(blown(1e11)).toBe('');
   });
 });
 

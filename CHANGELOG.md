@@ -26,12 +26,16 @@
   field, an albedo or texture colour outside `[0, 1]`, a thing without a size
   (radius, scale, width or height 0, a `max` not above its `min`, a triangle with
   its corners in line) or a `render.maxDepth` that is not a positive integer. All of
-  these ended with success and a wrong or black picture.
+  these ended with success, most of them with a wrong or black picture. An unknown
+  field was ignored in silence: a misspelt one gave a wrong picture, and a note such as
+  `_comment` did no harm but is refused too.
 - Fixed: every field of a scene has a lawful range, all in one table
   (`src/scene-fields.ts`), and a value outside is refused with its place in the file.
   An `exposure` of 0 or below, light below 0, a `vfov` of 0 or of 180 and more, a `sun`
   or `up` without a length, a `sunAngle` or `aperture` below 0 and a mesh without a face
-  used to give a black or a wrong picture and success.
+  used to give a black or a wrong picture and success. Coordinates end at 2.5e11, where
+  a lit surface starts to come out too dark; a lamp or a floor beyond that was drawn
+  right and is refused all the same.
 - Fixed: a triangle with edges of 1e-6 or less, or a larger one under a large `scale`,
   was invisible, and a `scale` below 1e-4 was refused as a singular matrix. Both now
   render. The gallery is unchanged.

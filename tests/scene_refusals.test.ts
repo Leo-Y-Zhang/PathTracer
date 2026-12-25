@@ -94,9 +94,11 @@ describe('a thing without a size', () => {
     expect(refusal(scene)).toContain(`scene: ${path}: expected `);
   });
 
-  it('accepts a very small triangle, a mirroring scale and a sphere seen from inside', () => {
+  it('accepts a very small and a very thin triangle, a mirroring scale and a sphere seen from inside', () => {
     parseScene(withObject({ ...ball, radius: -0.9 })); // the inner wall of a glass bubble
     parseScene(withObject({ ...triangle, v1: [1e-6, 0, 0], v2: [0, 1e-6, 0] }));
+    parseScene(withObject({ ...triangle, v2: [1, 0.005, 0] })); // thin, but not in line
+    parseScene(withObject({ ...triangle, v2: [1, 1e-9, 0] }));
     parseScene(withObject({ type: 'transform', object: ball, scale: [-1, 1, 1] }));
   });
 });

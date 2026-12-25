@@ -56,8 +56,8 @@
  * `src/scene-fields.ts` holds the lawful range of every field, and every field
  * is read through it: an unknown field or a value out of range is refused with
  * its place in the file. Refused here is what one field cannot tell: a `max`
- * not above its `min`, corners in line, a mesh without a face, and a camera
- * that looks at itself or along its own `up`.
+ * not above its `min`, corners in line, a mesh without a face, a camera that
+ * looks at itself or along its own `up`, and a thing scaled up too far.
  */
 import { cross, lengthSq, lerp, normalize, sub, vec3, type Vec3 } from './vec3.js';
 import type { Hittable } from './hittable.js';
@@ -86,7 +86,7 @@ import { ConstantEnvironment, EnvironmentMap, type EnvironmentLight } from './en
 import { skyBackground } from './sky.js';
 import type { Background } from './integrator.js';
 import type { ToneMapOp } from './png.js';
-import { FIELDS, asObject, check, fail, read, readTyped } from './scene-fields.js';
+import { FIELDS, REACH, asObject, check, fail, read, readTyped } from './scene-fields.js';
 import { readFileSync } from 'node:fs';
 
 export interface SceneCamera {
@@ -134,6 +134,12 @@ function checkExtent(min: readonly number[], max: readonly number[], path: strin
   min.forEach((lo, i) => {
     if (!(max[i]! > lo)) fail(`${path}.max[${i}]`, `a number above min[${i}] (${lo})`, max[i]);
   });
+}
+
+/** The largest coordinate of a thing. */
+function reach(thing: Hittable): number {
+  const { min, max } = thing.boundingBox();
+  return Math.max(...[min.x, min.y, min.z, max.x, max.y, max.z].map(Math.abs));
 }
 
 /** False for a triangle with its corners in line. Relative to its edges, so that a tiny one passes. */
@@ -189,11 +195,20 @@ function parseObject(
 ): Hittable {
   const o = readTyped(json, path, FIELDS.objects);
   if (o.type === 'transform') {
-    return Transform.build(parseObject(o.object, `${path}.object`, materials), {
+    const child = parseObject(o.object, `${path}.object`, materials);
+    const moved = Transform.build(child, {
       translate: o.translate ?? vec3(0, 0, 0),
       rotate: o.rotate ?? vec3(0, 0, 0),
       scale: o.scale ?? 1,
     });
+    // Two lawful numbers can still take a thing to where its light is wrong. A wall may have been that large before,
+    // and of a thing below 1e-4 the box tells nothing: the boxes of flat things are padded by that much.
+    const before = reach(child);
+    const far = reach(moved);
+    if (before > 2e-4 && before <= REACH && !(far <= REACH)) {
+      fail(path, `an object that stays within ${REACH} of the origin after the transform`, far);
+    }
+    return moved;
   }
   const material = materials.get(o.material);
   if (!material) throw new Error(`scene: ${path}.material: unknown material "${o.material}"`);

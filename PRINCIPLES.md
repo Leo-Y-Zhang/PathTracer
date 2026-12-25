@@ -21,8 +21,9 @@ One page for the next person who changes this code, and for anyone asked to expl
 - Correction tables are computed from the material when it is made. No number is copied in from outside,
   `src/ggx-energy.ts`.
 - Every field of a scene has its lawful range in one table, `src/scene-fields.ts`, and is read only through it. A value
-  outside is refused with its place in the scene file. A range ends at what the renderer can calculate, tried by rendering,
-  not at what looks odd. The table cannot see numbers that do not fit together; the last row below says so.
+  outside is refused with its place in the scene file. A range ends where a rendered picture turned wrong, or before,
+  not at what looks odd; a lamp or a floor beyond it would still be right and is refused too. The table cannot see
+  numbers that do not fit together; the last row below says so.
 
 ## Threat model
 Worth protecting: the claim that the light is correct. Wrong light still makes a good-looking picture, so nobody would
@@ -41,4 +42,4 @@ folder when it reads images, and limits on picture size.
 | A new field is read past the table, so nothing checks it | The test writes down every field that the parser reads and compares the list with the table | `tests/scene_fields.test.ts::is not read by the parser` |
 | A small PNG texture unpacks to hundreds of megabytes (389 KB for one pixel took 400 MB) | The unpacker stops at the size that the header allows | `tests/png_decode.test.ts::stops unpacking at the size the header allows` |
 | A sample that is not a number is counted as black, and the pixel is a little too dark | It is dropped so that the pixel survives, and nobody is told | OPEN: count such samples and print the number after the render |
-| Numbers that are lawful one by one do not fit together: a round lamp 100 million times smaller than its distance, or a ball pressed 10 million times flat, still gives a wrong picture | Nothing | OPEN: the count of the row above would tell of the lamp, not of the ball |
+| Numbers that are lawful one by one do not fit together: a round lamp 100 million times smaller than its distance, or a ball pressed 10 million times flat, still gives a wrong picture | Nothing. The count of the row above would not tell: the light stays a number, 0.695 for 0.500 with that lamp | OPEN: compare the size of a thing with its distance when the scene is read |
