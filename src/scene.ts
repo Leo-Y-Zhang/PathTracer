@@ -201,7 +201,7 @@ function parseObject(
       rotate: o.rotate ?? vec3(0, 0, 0),
       scale: o.scale ?? 1,
     });
-    // Two lawful numbers can still take a thing to where its light is wrong. A wall may have been that large before,
+    // Two lawful numbers can still take a thing to where no ray hits it any more. A wall may have been that large before,
     // and of a thing below 1e-4 the box tells nothing: the boxes of flat things are padded by that much.
     const before = reach(child);
     const far = reach(moved);

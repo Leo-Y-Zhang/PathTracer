@@ -33,9 +33,11 @@
   (`src/scene-fields.ts`), and a value outside is refused with its place in the file.
   An `exposure` of 0 or below, light below 0, a `vfov` of 0 or of 180 and more, a `sun`
   or `up` without a length, a `sunAngle` or `aperture` below 0 and a mesh without a face
-  used to give a black or a wrong picture and success. Coordinates end at 2.5e11, where
-  a lit surface starts to come out too dark; a lamp or a floor beyond that was drawn
-  right and is refused all the same.
+  used to give a black or a wrong picture and success.
+- Fixed: things with large coordinates or far from the camera came out too dark: the
+  Earth in metres, seen from 1e10 metres, had 0.84 of its light. A ray now starts
+  further off a surface the larger its coordinates are, and a point on a ball is put
+  back onto it. Right up to coordinates of 1e60; the gallery is unchanged.
 - Fixed: a triangle with edges of 1e-6 or less, or a larger one under a large `scale`,
   was invisible, and a `scale` below 1e-4 was refused as a singular matrix. Both now
   render. The gallery is unchanged.

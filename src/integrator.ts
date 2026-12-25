@@ -9,8 +9,13 @@ import { pixelRng, type Rng } from './rng.js';
 /** Environment radiance for rays that leave the scene. */
 export type Background = (r: Ray) => Vec3;
 
-/** Self-intersection guard ("shadow acne" epsilon). */
-const T_MIN = 1e-4;
+/**
+ * Self-intersection guard ("shadow acne" epsilon): how far a ray runs before it may hit something. 1e-4, and far from
+ * the origin more, because a point out there is rounded by 1e-16 of its coordinates and would lie below its own surface.
+ */
+function firstHit(origin: Vec3): number {
+  return Math.max(1e-4, 2 ** -46 * Math.max(Math.abs(origin.x), Math.abs(origin.y), Math.abs(origin.z)));
+}
 /** Bounce index at which russian roulette starts. */
 const RR_START_DEPTH = 3;
 const RR_MIN_P = 0.05;
@@ -72,7 +77,7 @@ export function trace(
   const envNee = nee && lights.environment !== undefined;
 
   for (let depth = 0; depth < maxDepth; depth++) {
-    const hit = world.hit(current, T_MIN, Infinity);
+    const hit = world.hit(current, firstHit(current.origin), Infinity);
     if (!hit) {
       if (!envNee || specular) {
         radiance = add(radiance, mul(throughput, background(current)));
@@ -105,7 +110,7 @@ export function trace(
       if (s && s.pdf > 0) {
         const cosL = dot(s.dir, hit.normal);
         if (cosL > 0) {
-          const shadow = world.hit(ray(hit.point, s.dir), T_MIN, Infinity);
+          const shadow = world.hit(ray(hit.point, s.dir), firstHit(hit.point), Infinity);
           // The sampled radiance: an emissive surface the shadow ray hits, or
           // the environment when it escapes the scene entirely.
           const emitted = shadow

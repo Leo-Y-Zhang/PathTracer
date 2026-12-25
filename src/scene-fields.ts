@@ -25,12 +25,11 @@ export type Field = { readonly optional?: true } & (
 export type Fields = Readonly<Record<string, Field>>;
 
 /**
- * How far out a lit surface is still lit right. A ray starts 1e-4 off a surface, and out there rounding is as long.
- * Measured on grey balls, boxes and slanted triangles that should show 0.5 of the white around them: at 2.5e11 the
- * worst shows 0.485, at 5e11 0.44, at 1e12 0.34. The Sun in metres (1.496e11) is inside. A lamp, or a floor whose near
- * part is at the origin, would be drawn right further out too, but a coordinate does not tell what it belongs to.
+ * Where the squares and products of coordinates are still numbers. Measured on hundreds of random grey balls, boxes and
+ * triangles that should show 0.5 of the white around them: up to 1e60 none is off by more than 0.01, at 1e100 slanted
+ * triangles are gone.
  */
-const COORDINATE: Range = { low: -2.5e11, high: 2.5e11 };
+const COORDINATE: Range = { low: -1e60, high: 1e60 };
 /** A ball at the end of the coordinates may reach this far, and so may a thing that a transform moves or scales. */
 export const REACH = 2 * COORDINATE.high;
 /** Right up to 1e150, black or bent at 1e160, where a square is no longer a number. */

@@ -73,7 +73,7 @@ const EXAMPLES: Record<string, Json | Record<string, Json>> = {
     rect: { plane: 'xy', min: [-1, -1], max: [1, 1], k: 0, material: 'm' },
     box: { min: [-1, -1, -1], max: [1, 1, 1], material: 'm' },
     // as large as a coordinate may be, so that one far corner does not pull it into a line
-    triangle: { v0: [4e10, 0, 0], v1: [0, 4e10, 0], v2: [0, 0, 4e10], material: 'm' },
+    triangle: { v0: [2e59, 0, 0], v1: [0, 2e59, 0], v2: [0, 0, 2e59], material: 'm' },
     mesh: { path: obj, material: 'm' },
     // so small that the largest scale brings it to size 1
     transform: { object: speck, translate: [0, 0, 0], rotate: [10, 20, 30], scale: [1, 2, 1] },
@@ -250,18 +250,39 @@ describe('scenes in large units', () => {
     expectSame(light({ ...solar(1), objects: [...small, solar(1).objects[2]!] }, 240), light(solar(1), 240));
   });
 
-  it('a grey box at the end of the coordinates is lit right to 4 percent', () => {
-    const v = FIELDS.camera.position.range.high;
-    const box = { type: 'box', min: [-v / 3, -v / 3, -v / 3], max: [v / 3, v / 3, v / 3], material: 'm' };
-    const camera = { position: [0.97 * v, 0.9 * v, 0.8 * v], lookAt: [0, 0, 0], vfov: 20 };
-    const seen = light({ ...base, camera, objects: [box], background: [1, 1, 1] }, 12000);
-    expect(seen.reduce((a, b) => a + b) / seen.length).toBeGreaterThan(0.48);
+  /** What a camera sees of one thing that reflects half of a white sky and fills the view: 0.5 if nothing goes wrong. */
+  const grey = (object: Json, camera: Json): number => {
+    const materials = { m: { type: 'lambertian', albedo: [0.5, 0.5, 0.5] } };
+    const seen = light({ camera, background: [1, 1, 1], materials, objects: [object] }, 6000);
+    return seen.reduce((a, b) => a + b) / seen.length;
+  };
+
+  const sizes = [1, 1e9, 1e10, 1e11, 1e12, 1e20, FIELDS.camera.position.range.high];
+  it.each(sizes)('grey things reflect half of the light at coordinates of %d', (v) => {
+    const at = (x: number, y: number, z: number): number[] => [x * v, y * v, z * v];
+    const ball = { type: 'sphere', center: [0, 0, 0], radius: v / 4, material: 'm' };
+    const aside = { position: at(1, 0.6, 0.8), lookAt: [0, 0, 0], vfov: 12 };
+    expect(grey(ball, aside)).toBeCloseTo(0.5, 2);
+    const box = { type: 'box', min: at(-1 / 3, -1 / 3, -1 / 3), max: at(1 / 3, 1 / 3, 1 / 3), material: 'm' };
+    expect(grey(box, { position: at(0.97, 0.9, 0.8), lookAt: [0, 0, 0], vfov: 20 })).toBeCloseTo(0.5, 2);
+    const triangle = { type: 'triangle', v0: at(-1, 1, 0.9), v1: at(1, -1, 0.8), v2: at(1, 1, -1), material: 'm' };
+    expect(grey(triangle, { position: [0, 0, 0], lookAt: at(1 / 3, 1 / 3, 1 / 4), vfov: 30 })).toBeCloseTo(0.5, 2);
+  });
+
+  it('the Earth keeps its light when the camera goes away, in metres', () => {
+    for (const d of [2e7, 1.5e9, 1e10, 7.8e10]) {
+      const earth = { type: 'sphere', center: [0, 0, 0], radius: 6.371e6, material: 'm' };
+      const vfov = (Math.asin(6.371e6 / d) * 1.2 * 180) / Math.PI;
+      const camera = { position: [0.8 * d, 0.36 * d, 0.48 * d], lookAt: [0, 0, 0], vfov };
+      expect(grey(earth, camera)).toBeCloseTo(0.5, 2);
+    }
   });
 
   it('a thing blown up by its scale to where its light is wrong is refused', () => {
-    const blown = (scale: number): string => refusal({ ...base, objects: [{ type: 'transform', scale, object: ball }] });
-    expect(blown(1e12)).toContain('scene: $.objects[0]: expected an object that stays within ');
-    expect(blown(1e11)).toBe('');
+    const large = { ...ball, center: [1e40, 0, 0], radius: 1e40 };
+    const blown = (scale: number): string => refusal({ ...base, objects: [{ type: 'transform', scale, object: large }] });
+    expect(blown(1e21)).toContain('scene: $.objects[0]: expected an object that stays within ');
+    expect(blown(1e19)).toBe('');
   });
 });
 

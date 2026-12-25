@@ -22,8 +22,10 @@ One page for the next person who changes this code, and for anyone asked to expl
   `src/ggx-energy.ts`.
 - Every field of a scene has its lawful range in one table, `src/scene-fields.ts`, and is read only through it. A value
   outside is refused with its place in the scene file. A range ends where a rendered picture turned wrong, or before,
-  not at what looks odd; a lamp or a floor beyond it would still be right and is refused too. The table cannot see
-  numbers that do not fit together; the last row below says so.
+  not at what looks odd. The table cannot see numbers that do not fit together; the last row below says so.
+- A ray starts a little off the surface it leaves, and further off the larger its coordinates are (`firstHit` in
+  `src/integrator.ts`); a point on a ball is put back onto the ball (`src/geometry/sphere.ts`). So metres, kilometres
+  and light years give the same picture.
 
 ## Threat model
 Worth protecting: the claim that the light is correct. Wrong light still makes a good-looking picture, so nobody would
@@ -39,6 +41,7 @@ folder when it reads images, and limits on picture size.
 | A scene's `name` contains `../` and the PNG is written outside `renders/`, over any PNG the user may write to | A name with a path separator, a colon or a control character is refused | `tests/scene_refusals.test.ts::writes nothing outside renders/` |
 | A misspelt field (`backgroud`), an albedo of 5 or a sphere of radius 0 is accepted, and a wrong picture is written with success | Unknown fields, reflected colours outside 0 to 1 and things without a size are refused, with their place in the scene | `tests/scene_refusals.test.ts::a field nobody knows` |
 | A number that the renderer cannot use (exposure 0, a background of -1, a view of 180 degrees) gives a black picture and success | Each field is tried at both ends of its range, where the light must still be a number, and one step outside, where it must be refused | `tests/scene_fields.test.ts::both ends of its range`, `tests/scene_refusals.test.ts::a value that gave a black or a wrong picture` |
+| A thing far from the camera or from the origin comes out too dark, because a rounded point lies below its own surface | The same grey things from size 1 to the end of the coordinates, which must reflect half of the light | `tests/scene_fields.test.ts::grey things reflect half of the light`, `tests/scene_fields.test.ts::the Earth keeps its light` |
 | A new field is read past the table, so nothing checks it | The test writes down every field that the parser reads and compares the list with the table | `tests/scene_fields.test.ts::is not read by the parser` |
 | A small PNG texture unpacks to hundreds of megabytes (389 KB for one pixel took 400 MB) | The unpacker stops at the size that the header allows | `tests/png_decode.test.ts::stops unpacking at the size the header allows` |
 | A sample that is not a number is counted as black, and the pixel is a little too dark | It is dropped so that the pixel survives, and nobody is told | OPEN: count such samples and print the number after the render |
