@@ -36,8 +36,11 @@ export class Sphere implements Hittable, AreaLight {
       if (root < tMin || root > tMax) return null;
     }
 
-    const point = at(r, root);
-    const outward = scale(sub(point, this.center), 1 / this.radius);
+    // Seen from far away the root is rounded by more than the ray is kept off a surface, and the point would lie
+    // inside the ball, in the dark. The direction from the centre is right, so the point goes back onto the surface.
+    const out = normalize(sub(at(r, root), this.center));
+    const point = add(this.center, scale(out, Math.abs(this.radius)));
+    const outward = this.radius > 0 ? out : scale(out, -1);
     const { normal, frontFace } = faceNormal(r.dir, outward);
     return { t: root, point, normal, frontFace, material: this.material, uv: sphereUV(outward) };
   }

@@ -22,6 +22,28 @@
 - Fixed: `camera.focusDist` must be positive (0 gave NaN rays and a black image,
   a negative one a mirrored image) and `render.spp` a positive integer (2.5 took
   three samples and divided by 2.5).
+- Fixed: a scene is refused, with the place in the file, when it holds an unknown
+  field, an albedo or texture colour outside `[0, 1]`, a thing without a size
+  (radius, scale, width or height 0, a `max` not above its `min`, a triangle with
+  its corners in line) or a `render.maxDepth` that is not a positive integer. All of
+  these ended with success, most of them with a wrong or black picture. An unknown
+  field was ignored in silence: a misspelt one gave a wrong picture, and a note such as
+  `_comment` did no harm but is refused too.
+- Fixed: every field of a scene has a lawful range, all in one table
+  (`src/scene-fields.ts`), and a value outside is refused with its place in the file.
+  An `exposure` of 0 or below, light below 0, a `vfov` of 0 or of 180 and more, a `sun`
+  or `up` without a length, a `sunAngle` or `aperture` below 0 and a mesh without a face
+  used to give a black or a wrong picture and success.
+- Fixed: things with large coordinates or far from the camera came out too dark: the
+  Earth in metres, seen from 1e10 metres, had 0.84 of its light. A ray now starts
+  further off a surface the larger its coordinates are, and a point on a ball is put
+  back onto it. Right up to coordinates of 1e60; the gallery is unchanged.
+- Fixed: a triangle with edges of 1e-6 or less, or a larger one under a large `scale`,
+  was invisible, and a `scale` below 1e-4 was refused as a singular matrix. Both now
+  render. The gallery is unchanged.
+- Fixed: a scene's `name` can no longer lead the default output out of `renders/`.
+- Fixed: the PNG decoder unpacks no more than the header allows. One pixel in a
+  389 KB file used to take 400 MB.
 
 ## v1.2.0 (2026-07-31)
 

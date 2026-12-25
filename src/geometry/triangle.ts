@@ -1,10 +1,11 @@
-import { add, cross, dot, normalize, scale, sub, vec3, type Vec3 } from '../vec3.js';
+import { add, cross, dot, lengthSq, normalize, scale, sub, vec3, type Vec3 } from '../vec3.js';
 import { at, type Ray } from '../ray.js';
 import { AABB } from '../aabb.js';
 import { faceNormal, type HitRecord, type Hittable } from '../hittable.js';
 import type { Material } from '../materials.js';
 
-const DET_EPS = 1e-12;
+/** A ray closer to the plane than this angle passes: the crossing point would be rounding noise. */
+const GRAZING = 1e-12;
 const PAD = 1e-4;
 
 /**
@@ -14,6 +15,9 @@ const PAD = 1e-4;
  * barycentric weights (v0, v1, v2 -> 1-u-v, u, v).
  */
 export class Triangle implements Hittable {
+  /** Least det^2 of a ray of length 1; relative to the area, so that no triangle is too small to be seen. */
+  private readonly minDetSq: number;
+
   constructor(
     readonly v0: Vec3,
     readonly v1: Vec3,
@@ -21,14 +25,16 @@ export class Triangle implements Hittable {
     readonly material: Material,
     readonly normals?: readonly [Vec3, Vec3, Vec3],
     readonly uvs?: readonly [[number, number], [number, number], [number, number]],
-  ) {}
+  ) {
+    this.minDetSq = GRAZING * GRAZING * lengthSq(cross(sub(v1, v0), sub(v2, v0)));
+  }
 
   hit(r: Ray, tMin: number, tMax: number): HitRecord | null {
     const e1 = sub(this.v1, this.v0);
     const e2 = sub(this.v2, this.v0);
     const p = cross(r.dir, e2);
     const det = dot(e1, p);
-    if (Math.abs(det) < DET_EPS) return null; // parallel or degenerate
+    if (det * det <= this.minDetSq * dot(r.dir, r.dir)) return null; // parallel or degenerate
 
     const invDet = 1 / det;
     const s = sub(r.origin, this.v0);

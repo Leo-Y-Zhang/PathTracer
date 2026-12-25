@@ -41,7 +41,7 @@ in the error message.
 
 | Key | Required | Notes |
 |---|---|---|
-| `name` | no | Defaults to `"scene"`; used for the default output filename. |
+| `name` | no | Defaults to `"scene"`; used for the default output filename, so `/`, `\`, `:` and control characters are refused. |
 | `camera` | **yes** | `position`, `lookAt`, `vfov` required; `up` (default `+Y`), `aperture` (default 0), `focusDist` (default `\|lookAt-position\|`) optional. |
 | `background` | no | `[r,g,b]`, or `{type: solid\|gradient\|sky}`. Absent ⇒ black. **Mutually exclusive with `environment`** — both present throws, because escaping rays would have two sources of truth. |
 | `environment` | no | `{type: image, path, intensity}` (equirectangular `.hdr`) or `{type: constant, color, intensity}`. Unlike `background` this is *both* the miss shader and an NEE-sampled light. |
@@ -50,23 +50,44 @@ in the error message.
 | `materials` | no | Named map: `lambertian`, `textured_lambertian`, `metal`, `dielectric`, `rough_dielectric`, `ggx`, `emissive`. |
 | `objects` | **yes** | Array of `sphere`, `rect`, `box`, `triangle`, `mesh` (OBJ), `transform` (recursive wrapper). |
 
-Validation is asymmetric, deliberately in one direction and accidentally in
-another. `roughness` is range-checked to `[0,1]`, `ior` must be finite and
-positive, `intensity` non-negative, `toneMapping` an enum. But
-**`render.width/height/maxDepth/seed` are checked only for being finite
-numbers**, not for being positive integers — while the same values arriving as
-CLI flags *are* integer-checked (`cli.ts: parseIntFlag`). A hand-written scene
-with `"width": 0` therefore fails later and less clearly than `--width 0` does.
-`render.spp` must be a positive integer: the pixel mean divides by it, so 2.5 or
-0 gave a wrong picture instead of an error. Recorded here rather than buried in a
-comment.
+A scene that says something the renderer cannot mean is refused, because the
+alternative is a wrong picture and exit code 0. `src/scene-fields.ts` holds one
+row per field with its lawful range, and `parseScene` reads every field through it:
+
+| Fields | Lawful |
+| :-- | :-- |
+| `position`, `lookAt`, `center`, `v0` to `v2`, `translate`, `k`, `min` and `max` of a `box` | -1e60 to 1e60 |
+| `min` and `max` of a `rect` | -1e150 to 1e150 |
+| `radius` | 1e-10 to 1e60, or the same below 0: a ball seen from inside |
+| `scale` | 1e-30 to 1e30, or the same below 0: a mirror |
+| `ior` | 1e-150 to 1e150 |
+| `up`, `sun` | any direction with a length (1e-150 to 1e150) |
+| `vfov` | above 0 and below 180 degrees (by 1e-9) |
+| `aperture`, `focusDist` | 0 to 1e60, 1e-10 to 1e150 |
+| `color` of a light or background, `top`, `bottom`, `sunColor`, `zenith`, `horizon`, `ground`, `intensity`, `sunIntensity` | 0 to 1e30 |
+| `exposure` | 1e-30 to 1e30 |
+| `sunAngle` | 0 to pi |
+| `albedo`, `roughness`, colours of a `solid` or `checker` texture | 0 to 1 |
+| `squares` | 1e-10 to 1e15, or the same below 0 |
+| `rotate` | -1e12 to 1e12 degrees |
+| `width`, `height`; `spp`, `maxDepth` | whole numbers from 1 to 2^31 - 1; to 2^53 - 1 |
+| `seed` | -(2^53 - 1) to 2^53 - 1 |
+
+A field that is not in the table is an error. `parseScene` adds what one field alone
+cannot tell: a `max` must lie above its `min`, the corners of a triangle must not lie in
+line, a mesh needs at least one face with an area, a camera must not look at itself
+or along its own `up`, and a transform must not take a thing further out than 2e60.
+`tests/scene_fields.test.ts` walks the whole table.
 
 Changes to the format are **additive only**. Every field added since v0.1.0 —
 `environment`, `textures`, `toneMapping`, `exposure`, `mesh`, `transform`,
-`rough_dielectric` — has a default reproducing the previous behaviour, so every
-scene ever written still parses. The one deliberately non-additive rule, that
-`environment` and `background` may not both appear, arrived with `environment`
-itself and so cannot break an older scene.
+`rough_dielectric` — has a default reproducing the previous behaviour, so an older
+scene that keeps to the fields and ranges above still parses. Two rules are
+deliberately not additive: `environment` and `background` may not both appear, which
+arrived with `environment` itself and so cannot break an older scene; and the refusals
+above. Most of them stop a scene whose picture was wrong. Some stop a scene that was
+drawn right: one with a note such as `_comment`, and one whose `name` holds a colon
+even when `--out` is given.
 
 Rendered *output* is a separate question. v1.2.0 changed what `ggx` means — it
 now compensates for multiple scattering by default — which changes the pixels of
@@ -165,10 +186,10 @@ barrel and are imported directly where needed.
 | Boundary | What crosses it | Handling |
 |---|---|---|
 | Scene JSON → parser | Arbitrary untyped `unknown` | Fully validated by hand-written guards; every failure names its JSON path. No `as` casts on unvalidated input, no `JSON.parse` result trusted. |
-| Scene JSON → filesystem | `environment.path`, `textures[].path`, mesh `path` | Passed **directly** to `readFileSync` with no allow-list and no confinement to the repo. A scene file can name any path the user can read. Contents are then decoded as HDR/PNG/OBJ and a mismatch throws, so this is a read-attempt primitive, not an exfiltration one. **Treat a scene file as a script you are choosing to run.** |
+| Scene JSON → filesystem | `environment.path`, `textures[].path`, mesh `path` | Passed **directly** to `readFileSync` with no allow-list and no confinement to the repo. A scene file can name any path the user can read. Contents are then decoded as HDR/PNG/OBJ (a PNG is unpacked only as far as its header allows) and a mismatch throws, so this is a read-attempt primitive, not an exfiltration one. **Treat a scene file as a script you are choosing to run.** |
 | Scene JSON → memory | `render.width/height/spp` | Unbounded. `width·height·3` doubles are allocated up front; a scene may exhaust memory. Accepted for a local tool — see the PRD. |
 | Parent → worker thread | `sceneJson`, `settings`, band bounds | Structured-cloned. The worker re-validates by re-parsing, so a worker never trusts a pre-parsed graph. |
-| Renderer → filesystem | The `--out` PNG | The only write. Parent directories are created. |
+| Renderer → filesystem | The `--out` PNG | The only write. Parent directories are created. Without `--out` it is `renders/<name>.png`, and a name that could lead elsewhere is refused. |
 
 Asset paths resolve against the **process working directory**, not against the
 scene file's directory. `scenes/skylight.json` names `assets/sky.hdr`, so it
@@ -208,7 +229,7 @@ fails if they differ from the committed PNG.
 
 ## What each test can prove
 
-293 tests across 34 files. The gate is
+502 tests across 36 files. The gate is
 `npm run lint && npm run typecheck && npm run build && npx vitest run`; CI runs
 exactly that, then a 64×64 4-spp smoke render to prove the CLI end to end. Tests
 run against `dist/`, so `npm test` builds first.

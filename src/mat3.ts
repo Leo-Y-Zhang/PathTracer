@@ -32,7 +32,8 @@ export function mat3Inverse(m: Mat3): Mat3 {
     m[0] * (m[4] * m[8] - m[5] * m[7]) -
     m[1] * (m[3] * m[8] - m[5] * m[6]) +
     m[2] * (m[3] * m[7] - m[4] * m[6]);
-  if (Math.abs(det) < 1e-12) throw new Error('mat3Inverse: singular matrix');
+  // A small scale has a small determinant and still an exact inverse; only 0 has none.
+  if (!(Math.abs(det) > 0)) throw new Error('mat3Inverse: singular matrix');
   const d = 1 / det;
   return [
     (m[4] * m[8] - m[5] * m[7]) * d,

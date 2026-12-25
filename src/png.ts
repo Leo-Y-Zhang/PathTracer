@@ -5,6 +5,7 @@
  * npm dependency); signature, chunk framing, and CRC-32 are implemented
  * here and unit-tested against known answers.
  */
+import { constants } from 'node:buffer';
 import { deflateSync, inflateSync } from 'node:zlib';
 
 export const PNG_SIGNATURE: Uint8Array = new Uint8Array([
@@ -104,7 +105,8 @@ function paeth(a: number, b: number, c: number): number {
 /**
  * Minimal dependency-free PNG decoder mirroring the encoder: 8-bit truecolour
  * RGB / RGBA, non-interlaced, all five scanline filters (None/Sub/Up/Average/
- * Paeth). Chunk CRCs are verified; INFLATE comes from the node:zlib builtin.
+ * Paeth). Chunk CRCs are verified; INFLATE comes from the node:zlib builtin and
+ * stops at the size the header allows, however much a small file would unpack to.
  */
 export function decodePng(bytes: Uint8Array): DecodedPng {
   for (let i = 0; i < 8; i++) {
@@ -152,9 +154,16 @@ export function decodePng(bytes: Uint8Array): DecodedPng {
   }
   if (width === 0 || height === 0) throw new Error('PNG missing IHDR');
 
-  const raw = inflateSync(Buffer.concat(idat.map((p) => Buffer.from(p))));
   const stride = width * channels;
   const expected = height * (1 + stride);
+  if (expected > constants.MAX_LENGTH) throw new Error(`PNG too large: ${width}x${height}`);
+  let raw: Buffer;
+  try {
+    raw = inflateSync(Buffer.concat(idat.map((p) => Buffer.from(p))), { maxOutputLength: expected });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ERR_BUFFER_TOO_LARGE') throw err;
+    throw new Error(`PNG data too long: the header allows ${expected} bytes`, { cause: err });
+  }
   if (raw.length < expected) {
     throw new Error(`PNG data too short: expected ${expected} bytes after inflate, got ${raw.length}`);
   }
