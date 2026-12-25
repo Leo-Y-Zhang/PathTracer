@@ -24,6 +24,7 @@ const file = (name: string, bytes: Uint8Array | string): string => {
   return join(dir, name);
 };
 const hdr = file('sky.hdr', encodeHdr(8, 4, new Float64Array(8 * 4 * 3).fill(0.5)));
+const white = file('white.hdr', encodeHdr(8, 4, new Float64Array(8 * 4 * 3).fill(1)));
 const png = file('texture.png', encodePng(1, 1, new Uint8Array([200, 100, 50])));
 const obj = file('model.obj', 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
 
@@ -251,9 +252,9 @@ describe('scenes in large units', () => {
   });
 
   /** What a camera sees of one thing that reflects half of a white sky and fills the view: 0.5 if nothing goes wrong. */
-  const grey = (object: Json, camera: Json): number => {
+  const grey = (object: Json, camera: Json, sky: Json = { background: [1, 1, 1] }): number => {
     const materials = { m: { type: 'lambertian', albedo: [0.5, 0.5, 0.5] } };
-    const seen = light({ camera, background: [1, 1, 1], materials, objects: [object] }, 6000);
+    const seen = light({ camera, ...sky, materials, objects: [object] }, 6000);
     return seen.reduce((a, b) => a + b) / seen.length;
   };
 
@@ -266,7 +267,10 @@ describe('scenes in large units', () => {
     const box = { type: 'box', min: at(-1 / 3, -1 / 3, -1 / 3), max: at(1 / 3, 1 / 3, 1 / 3), material: 'm' };
     expect(grey(box, { position: at(0.97, 0.9, 0.8), lookAt: [0, 0, 0], vfov: 20 })).toBeCloseTo(0.5, 2);
     const triangle = { type: 'triangle', v0: at(-1, 1, 0.9), v1: at(1, -1, 0.8), v2: at(1, 1, -1), material: 'm' };
-    expect(grey(triangle, { position: [0, 0, 0], lookAt: at(1 / 3, 1 / 3, 1 / 4), vfov: 30 })).toBeCloseTo(0.5, 2);
+    const below = { position: [0, 0, 0], lookAt: at(1 / 3, 1 / 3, 1 / 4), vfov: 30 };
+    expect(grey(triangle, below)).toBeCloseTo(0.5, 2);
+    // The same white sky as a picture: now half of the light comes by shadow rays, which start off the surface as well.
+    expect(grey(triangle, below, { environment: { type: 'image', path: white, intensity: 1 } })).toBeCloseTo(0.5, 2);
   });
 
   it('the Earth keeps its light when the camera goes away, in metres', () => {

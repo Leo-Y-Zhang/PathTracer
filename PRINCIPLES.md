@@ -24,8 +24,9 @@ One page for the next person who changes this code, and for anyone asked to expl
   outside is refused with its place in the scene file. A range ends where a rendered picture turned wrong, or before,
   not at what looks odd. The table cannot see numbers that do not fit together; the last row below says so.
 - A ray starts a little off the surface it leaves, and further off the larger its coordinates are (`firstHit` in
-  `src/integrator.ts`); a point on a ball is put back onto the ball (`src/geometry/sphere.ts`). So metres, kilometres
-  and light years give the same picture.
+  `src/integrator.ts`); a point on a ball is put back onto the ball (`src/geometry/sphere.ts`). So metres and
+  kilometres give the same picture. The unit must not be so large that things become smaller than that little bit: see
+  the row on tiny scenes below.
 
 ## Threat model
 Worth protecting: the claim that the light is correct. Wrong light still makes a good-looking picture, so nobody would
@@ -45,4 +46,5 @@ folder when it reads images, and limits on picture size.
 | A new field is read past the table, so nothing checks it | The test writes down every field that the parser reads and compares the list with the table | `tests/scene_fields.test.ts::is not read by the parser` |
 | A small PNG texture unpacks to hundreds of megabytes (389 KB for one pixel took 400 MB) | The unpacker stops at the size that the header allows | `tests/png_decode.test.ts::stops unpacking at the size the header allows` |
 | A sample that is not a number is counted as black, and the pixel is a little too dark | It is dropped so that the pixel survives, and nobody is told | OPEN: count such samples and print the number after the render |
+| A scene in a very large unit, where all lengths are below about 1e-4 (a room times 0.00001, the Earth in light years), comes out black with success, because a ray starts 1e-4 off a surface | Nothing | OPEN: make that distance a share of the size of the scene; until then choose a unit in which things measure about 1 |
 | Numbers that are lawful one by one do not fit together: a round lamp 100 million times smaller than its distance, or a ball pressed 10 million times flat, still gives a wrong picture | Nothing. The count of the row above would not tell: the light stays a number, 0.695 for 0.500 with that lamp | OPEN: compare the size of a thing with its distance when the scene is read |
