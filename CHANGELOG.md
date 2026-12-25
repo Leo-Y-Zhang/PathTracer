@@ -27,6 +27,14 @@
   (radius, scale, width or height 0, a `max` not above its `min`, a triangle with
   its corners in line) or a `render.maxDepth` that is not a positive integer. All of
   these ended with success and a wrong or black picture.
+- Fixed: every field of a scene has a lawful range, all in one table
+  (`src/scene-fields.ts`), and a value outside is refused with its place in the file.
+  An `exposure` of 0 or below, light below 0, a `vfov` of 0 or of 180 and more, a `sun`
+  or `up` without a length, a `sunAngle` or `aperture` below 0 and a mesh without a face
+  used to give a black or a wrong picture and success.
+- Fixed: a triangle with edges of 1e-6 or less, or a larger one under a large `scale`,
+  was invisible, and a `scale` below 1e-4 was refused as a singular matrix. Both now
+  render. The gallery is unchanged.
 - Fixed: a scene's `name` can no longer lead the default output out of `renders/`.
 - Fixed: the PNG decoder unpacks no more than the header allows. One pixel in a
   389 KB file used to take 400 MB.

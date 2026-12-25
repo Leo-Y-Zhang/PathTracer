@@ -3,7 +3,7 @@
  * place in the file. Each of these used to end with success and a wrong or
  * black picture, or a file outside `renders/`.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -98,6 +98,46 @@ describe('a thing without a size', () => {
     parseScene(withObject({ ...ball, radius: -0.9 })); // the inner wall of a glass bubble
     parseScene(withObject({ ...triangle, v1: [1e-6, 0, 0], v2: [0, 1e-6, 0] }));
     parseScene(withObject({ type: 'transform', object: ball, scale: [-1, 1, 1] }));
+  });
+});
+
+describe('a value that gave a black or a wrong picture', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pathtracer-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const mesh = (name: string, text: string): Json => {
+    writeFileSync(join(dir, name), text);
+    return withObject({ type: 'mesh', path: join(dir, name), material: 'grey' });
+  };
+  const corners = 'v 0 0 0\nv 1 0 0\nv 2 0 0\n';
+  const sky = { type: 'sky', sun: [0, 1, 0] };
+  const cases: [string, Json][] = [
+    ['$.render.exposure', { ...base, render: { exposure: 0 } }],
+    ['$.render.exposure', { ...base, render: { exposure: -1 } }],
+    ['$.background[0]', { ...base, background: [-1, -1, -1] }],
+    ['$.background.top[2]', { ...base, background: { type: 'gradient', top: [1, 1, -1], bottom: [1, 1, 1] } }],
+    ['$.environment.color[0]', { ...base, environment: { type: 'constant', color: [-1, -1, -1] } }],
+    ['$.camera.vfov', { ...base, camera: { ...camera, vfov: 0 } }],
+    ['$.camera.vfov', { ...base, camera: { ...camera, vfov: 180 } }],
+    ['$.camera.vfov', { ...base, camera: { ...camera, vfov: 270 } }],
+    ['$.camera.aperture', { ...base, camera: { ...camera, aperture: -1 } }],
+    ['$.camera.lookAt', { ...base, camera: { ...camera, lookAt: camera.position } }],
+    ['$.camera.up', { ...base, camera: { ...camera, up: [0, 0, 0] } }],
+    ['$.camera.up', { ...base, camera: { ...camera, up: [0, 0, 3] } }],
+    ['$.background.sun', { ...base, background: { ...sky, sun: [0, 0, 0] } }],
+    ['$.background.sunAngle', { ...base, background: { ...sky, sunAngle: -1 } }],
+    ['$.materials.grey.color[0]', withMaterial({ type: 'emissive', color: [-5, -5, -5] })],
+    ['$.materials.grey.intensity', withMaterial({ type: 'emissive', color: [5, 5, 5], intensity: -1 })],
+    ['$.objects[1].scale', withObject({ type: 'transform', object: ball, scale: 1e-200 })],
+    ['$.objects[1].path', mesh('no-faces.obj', corners)],
+    ['$.objects[1].path', mesh('flat.obj', `${corners}f 1 2 3\n`)],
+  ];
+  it.each(cases)('%s (case %#)', (path, scene) => {
+    expect(refusal(scene)).toContain(`scene: ${path}: expected `);
+  });
+
+  it('tells the place of a file that cannot be read', () => {
+    expect(refusal(withTexture({ type: 'image', path: join(dir, 'none.png') }))).toContain('scene: $.textures.t.path: ');
+    expect(refusal(mesh('bad.obj', 'v 0 0 nope\n'))).toContain('scene: $.objects[1].path: OBJ: ');
   });
 });
 

@@ -1,0 +1,249 @@
+/**
+ * Walks the table of `src/scene-fields.ts`: every field of a scene at both ends
+ * of its range, one step outside, and with values that are no number at all.
+ * At the ends the light must also come out as a number, so that the table says
+ * where the renderer works and not only what the parser lets through.
+ */
+import { afterAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { encodeHdr } from '../src/hdr.js';
+import { trace } from '../src/integrator.js';
+import { encodePng } from '../src/png.js';
+import { pixelRng } from '../src/rng.js';
+import { cameraFor, parseScene } from '../src/scene.js';
+import { FIELDS, type Field, type Fields } from '../src/scene-fields.js';
+
+type Json = Record<string, unknown>;
+
+const dir = mkdtempSync(join(tmpdir(), 'pathtracer-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const file = (name: string, bytes: Uint8Array | string): string => {
+  writeFileSync(join(dir, name), bytes);
+  return join(dir, name);
+};
+const hdr = file('sky.hdr', encodeHdr(8, 4, new Float64Array(8 * 4 * 3).fill(0.5)));
+const png = file('texture.png', encodePng(1, 1, new Uint8Array([200, 100, 50])));
+const obj = file('model.obj', 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
+
+const ball = { type: 'sphere', center: [0, 0, 0], radius: 1, material: 'm' };
+const base: Json = {
+  camera: { position: [1, 2, 5], lookAt: [0, 0, 0], vfov: 40 },
+  materials: { m: { type: 'lambertian', albedo: [0.5, 0.5, 0.5] } },
+  objects: [ball],
+};
+
+/** One lawful example of every part of a scene, with every field that the part may have. */
+const EXAMPLES: Record<string, Json | Record<string, Json>> = {
+  scene: { name: 'a', background: [1, 1, 1], environment: undefined, render: {}, textures: {}, ...base, objects: [] },
+  camera: { position: [1, 2, 5], lookAt: [0, 0, 0], up: [1, 2, 1], vfov: 40, aperture: 0.1, focusDist: 5 },
+  render: { width: 8, height: 6, spp: 1, maxDepth: 8, seed: 1, toneMapping: 'aces', exposure: 1 },
+  background: {
+    solid: { color: [1, 1, 1] },
+    gradient: { top: [1, 1, 1], bottom: [0, 0, 0] },
+    sky: {
+      sun: [0, 1, 0],
+      sunColor: [1, 1, 1],
+      sunIntensity: 12,
+      sunAngle: 0.05,
+      zenith: [0, 0, 1],
+      horizon: [1, 1, 1],
+      ground: [0, 0, 0],
+    },
+  },
+  environment: { image: { path: hdr, intensity: 1 }, constant: { color: [1, 1, 1], intensity: 1 } },
+  textures: {
+    solid: { color: [1, 0, 0] },
+    checker: { a: [0, 0, 0], b: [1, 1, 1], squares: 8 },
+    image: { path: png },
+  },
+  materials: {
+    lambertian: { albedo: [0.5, 0.5, 0.5] },
+    textured_lambertian: { texture: 't' },
+    metal: { albedo: [0.5, 0.5, 0.5], roughness: 0.1 },
+    dielectric: { ior: 1.5 },
+    rough_dielectric: { ior: 1.5, roughness: 0.4 },
+    ggx: { albedo: [0.5, 0.5, 0.5], roughness: 0.2 },
+    emissive: { color: [1, 1, 1], intensity: 15 },
+  },
+  objects: {
+    sphere: { center: [0, 0, 0], radius: 1, material: 'm' },
+    rect: { plane: 'xy', min: [-1, -1], max: [1, 1], k: 0, material: 'm' },
+    box: { min: [-1, -1, -1], max: [1, 1, 1], material: 'm' },
+    // as large as a coordinate may be, so that one far corner does not pull it into a line
+    triangle: { v0: [4e10, 0, 0], v1: [0, 4e10, 0], v2: [0, 0, 4e10], material: 'm' },
+    mesh: { path: obj, material: 'm' },
+    transform: { object: ball, translate: [0, 0, 0], rotate: [10, 20, 30], scale: [1, 2, 1] },
+  },
+};
+
+/** A whole scene around one part, and the place of that part in it. */
+function scene(group: string, part: Json): { json: Json; path: string } {
+  switch (group) {
+    case 'scene':
+      return { json: { ...base, ...part }, path: '$' };
+    case 'textures':
+      return {
+        json: { ...base, textures: { t: part }, materials: { m: { type: 'textured_lambertian', texture: 't' } } },
+        path: '$.textures.t',
+      };
+    case 'materials':
+      return {
+        json: { ...base, textures: { t: { type: 'solid', color: [1, 1, 1] } }, materials: { m: part }, background: [1, 1, 1] },
+        path: '$.materials.m',
+      };
+    case 'objects':
+      return { json: { ...base, objects: [part], background: [1, 1, 1] }, path: '$.objects[0]' };
+    default:
+      return { json: { ...base, [group]: part }, path: `$.${group}` };
+  }
+}
+
+/** Every kind of part: its group, its type (if it has one), its rows and its example. */
+const PARTS = Object.entries(FIELDS).flatMap(([group, rows]: [string, Fields | Record<string, Fields>]) => {
+  const example = EXAMPLES[group]!;
+  if ('shape' in Object.values(rows)[0]!) return [{ title: group, group, rows: rows as Fields, example: example as Json }];
+  return Object.entries(rows as Record<string, Fields>).map(([type, fields]) => ({
+    title: `${group}, ${type}`,
+    group,
+    rows: fields,
+    example: { type, ...(example as Record<string, Json>)[type] } as Json,
+  }));
+});
+
+const refusal = (json: unknown): string => {
+  try {
+    parseScene(json);
+    return '';
+  } catch (err) {
+    return (err as Error).message;
+  }
+};
+
+/** Light of a few rays through the picture; the picture itself would show a NaN as black. */
+function light(json: Json): number[] {
+  const s = parseScene(json);
+  const camera = cameraFor(s, 4, 3);
+  return Array.from({ length: 12 }, (_, i) => {
+    const rng = pixelRng(i % 4, Math.floor(i / 4), 0, 1);
+    const ray = camera.getRay((0.5 + (i % 4)) / 4, (0.5 + Math.floor(i / 4)) / 3, rng);
+    const c = trace(ray, s.world, s.background, rng, 8, s.lights.count > 0 ? s.lights : undefined);
+    return [c.x, c.y, c.z];
+  }).flat();
+}
+
+/** The number next to `x`, upwards or downwards. */
+function next(x: number, step: 1 | -1): number {
+  if (x === 0) return step * Number.MIN_VALUE;
+  const float = new Float64Array([x]);
+  const bits = new BigInt64Array(float.buffer);
+  bits[0]! += BigInt(x > 0 ? step : -step);
+  return float[0]!;
+}
+
+/** `v` alone, or once in every place of the list that the field takes, and where it then stands. */
+function forms(field: Field, example: unknown, v: unknown): [unknown, string][] {
+  const alone: [unknown, string] = [v, ''];
+  if (field.shape === 'number') return [alone];
+  const list = field.shape === 'direction' ? [0, 0, 0] : (example as unknown[]);
+  const inside = list.map((_, i): [unknown, string] => [list.map((old, j) => (i === j ? v : old)), `[${i}]`]);
+  return field.shape === 'number or triple' ? [alone, ...inside] : inside;
+}
+
+const NO_NUMBER = [NaN, Infinity, -Infinity, '1', null, true, {}];
+const WRONG: Record<Exclude<Field['shape'], 'choice'>, unknown[]> = {
+  number: [[], [1]],
+  pair: [1, null, '1', [], [1], [1, 2, 3]],
+  triple: [1, null, '1', [], [1, 2], [1, 2, 3, 4], { x: 1, y: 2, z: 3 }],
+  direction: [1, null, '1', [], [1, 2], [0, 0, 0]],
+  'number or triple': [null, '1', [], [1, 2]],
+  // A number last: as a path it would name an open file, and a parser that lets it through would wait for input.
+  text: [null, ['m'], 1],
+  'file name': [1, null, 'a/b'],
+  part: [1, 'x', true],
+};
+
+describe.each(PARTS)('both ends of its range and one step outside: $title', ({ group, rows, example }) => {
+  it('has an example with every field', () => {
+    expect(Object.keys(example).filter((k) => k !== 'type').sort()).toEqual(Object.keys(rows).sort());
+  });
+
+  it.each(Object.entries(rows))('%s', (name, field) => {
+    const { path } = scene(group, example);
+    // The one pair of fields that exclude each other.
+    const alone = name === 'environment' ? { background: undefined } : {};
+    const put = (v: unknown): Json => scene(group, { ...example, ...alone, [name]: v }).json;
+    const refused = (v: unknown, place: string): void => {
+      const message = refusal(put(v));
+      expect(message, `${name} = ${JSON.stringify(v)}`).toContain(`scene: ${path}.${name}${place}: expected `);
+    };
+
+    if ('range' in field) {
+      const { low, high, whole, mirrored } = field.range;
+      const lawful = mirrored ? [low, high, -low, -high] : [low, high];
+      const outside = whole ? [low - 1, high + 1, 1.5] : [next(low, -1), next(high, 1)];
+      if (mirrored) outside.push(0, ...outside.map((v) => -v));
+
+      for (const v of lawful) {
+        for (const [value] of forms(field, example[name], v)) {
+          const message = refusal(put(value));
+          // At the end of its range a `min` has no `max` above it, so there only the range is asked for.
+          if (name === 'min' || name === 'max') expect(message).not.toContain('a number in [');
+          else expect(message, `${name} = ${JSON.stringify(value)}`).toBe('');
+          if (message === '') expect(light(put(value)).filter((x) => !Number.isFinite(x))).toEqual([]);
+        }
+      }
+      for (const v of [...outside, ...NO_NUMBER]) {
+        for (const [value, place] of forms(field, example[name], v)) {
+          // A direction that is too short is wrong as a whole, not in one of its parts.
+          const short = field.shape === 'direction' && typeof v === 'number' && Math.abs(v) < low;
+          refused(value, short ? '' : place);
+        }
+      }
+    }
+    if (field.shape === 'choice') {
+      for (const v of field.of) expect(refusal(put(v))).toBe('');
+      for (const v of [field.of[0]!.toUpperCase(), '', 1, null]) refused(v, '');
+    } else {
+      for (const v of WRONG[field.shape]) refused(v, '');
+    }
+
+    if (field.optional) expect(refusal(put(undefined))).toBe('');
+    else refused(undefined, '');
+  });
+});
+
+describe('a field that the table does not know', () => {
+  /** The same JSON, but every field that somebody reads is written down with its place. */
+  function watched(v: unknown, path: string, seen: Set<string>): unknown {
+    if (typeof v !== 'object' || v === null) return v;
+    return new Proxy(v, {
+      get(target, key) {
+        const child: unknown = Reflect.get(target, key);
+        if (typeof key !== 'string' || (Array.isArray(target) && !/^\d+$/.test(key))) return child;
+        const place = Array.isArray(target) ? `${path}[${key}]` : `${path}.${key}`;
+        seen.add(place);
+        return watched(child, place, seen);
+      },
+    });
+  }
+
+  it.each(PARTS)('is not read by the parser: $title', ({ group, rows, example }) => {
+    const { json, path } = scene(group, example);
+    const seen = new Set<string>();
+    parseScene(watched(json, '$', seen));
+    const read = [...seen].filter((p) => p.startsWith(`${path}.`)).map((p) => p.slice(path.length + 1));
+    const own = new Set(read.map((p) => p.split(/[.[]/)[0]!));
+    own.delete('type');
+    expect([...own].sort()).toEqual(Object.keys(rows).sort());
+  });
+
+  it('is not in the format at the top of src/scene.ts, and the format leaves none out', () => {
+    const source = readFileSync('src/scene.ts', 'utf8');
+    const format = source.slice(0, source.indexOf('*/'));
+    const written = new Set([...format.matchAll(/"(\w+)":/g)].map((m) => m[1]!));
+    written.delete('type');
+    expect([...written].sort()).toEqual([...new Set(PARTS.flatMap((p) => Object.keys(p.rows)))].sort());
+  });
+});

@@ -53,16 +53,18 @@
  *
  * Paths are relative to the directory the renderer runs in.
  *
- * Refused, with the place in the file: a field that is not listed above, an
- * albedo or texture colour outside [0, 1], an object or picture without a
- * size, and a name that cannot be a file name.
+ * `src/scene-fields.ts` holds the lawful range of every field, and every field
+ * is read through it: an unknown field or a value out of range is refused with
+ * its place in the file. Refused here is what one field cannot tell: a `max`
+ * not above its `min`, corners in line, a mesh without a face, and a camera
+ * that looks at itself or along its own `up`.
  */
 import { cross, lengthSq, lerp, normalize, sub, vec3, type Vec3 } from './vec3.js';
 import type { Hittable } from './hittable.js';
 import { HittableList } from './hittable.js';
 import { BVHNode } from './bvh.js';
 import { Sphere } from './geometry/sphere.js';
-import { Rect, type RectPlane } from './geometry/rect.js';
+import { Rect } from './geometry/rect.js';
 import { Box } from './geometry/box.js';
 import { Triangle } from './geometry/triangle.js';
 import {
@@ -76,7 +78,7 @@ import {
   type Material,
 } from './materials.js';
 import { Camera } from './camera.js';
-import { Transform, type TransformOpts } from './geometry/transform.js';
+import { Transform } from './geometry/transform.js';
 import { loadObjTriangles } from './io/obj.js';
 import { CheckerTexture, ImageTexture, SolidColor, type Texture } from './texture.js';
 import { LightList, type LightPrimitive } from './lights.js';
@@ -84,6 +86,7 @@ import { ConstantEnvironment, EnvironmentMap, type EnvironmentLight } from './en
 import { skyBackground } from './sky.js';
 import type { Background } from './integrator.js';
 import type { ToneMapOp } from './png.js';
+import { FIELDS, asObject, check, fail, read, readTyped } from './scene-fields.js';
 import { readFileSync } from 'node:fs';
 
 export interface SceneCamera {
@@ -117,66 +120,13 @@ export interface SceneDescription {
   defaults: SceneRenderDefaults;
 }
 
-function fail(path: string, expected: string, got: unknown): never {
-  throw new Error(`scene: ${path}: expected ${expected}, got ${JSON.stringify(got)}`);
-}
-
-function asObject(v: unknown, path: string): Record<string, unknown> {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) fail(path, 'an object', v);
-  return v as Record<string, unknown>;
-}
-
-function asNumber(v: unknown, path: string): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) fail(path, 'a finite number', v);
-  return v;
-}
-
-/** A count of samples, pixels or bounces: a fraction or 0 gives a wrong picture or none. */
-function asPositiveInt(v: unknown, path: string): number {
-  const n = asNumber(v, path);
-  if (!Number.isInteger(n) || n < 1) fail(path, 'a positive integer', n);
-  return n;
-}
-
-function asString(v: unknown, path: string): string {
-  if (typeof v !== 'string') fail(path, 'a string', v);
-  return v;
-}
-
-function asVec3(v: unknown, path: string): Vec3 {
-  if (!Array.isArray(v) || v.length !== 3) fail(path, 'an [x, y, z] array', v);
-  return vec3(asNumber(v[0], `${path}[0]`), asNumber(v[1], `${path}[1]`), asNumber(v[2], `${path}[2]`));
-}
-
-/** A physically meaningful index of refraction: finite and strictly positive. */
-function asIor(v: unknown, path: string): number {
-  const n = asNumber(v, path);
-  if (n <= 0) fail(path, 'a positive index of refraction', n);
-  return n;
-}
-
-function asVec2(v: unknown, path: string): [number, number] {
-  if (!Array.isArray(v) || v.length !== 2) fail(path, 'an [a, b] array', v);
-  return [asNumber(v[0], `${path}[0]`), asNumber(v[1], `${path}[1]`)];
-}
-
-/** Refuse a field that is not in the format: a misspelt one would be ignored in silence. */
-function onlyFields(o: Record<string, unknown>, path: string, known: string): void {
-  const names = known.split(' ');
-  for (const key of Object.keys(o)) {
-    if (!names.includes(key)) {
-      throw new Error(`scene: ${path}.${key}: unknown field, expected one of ${names.join(' | ')}`);
-    }
+/** Load a file that the scene names; what is wrong with it is told with the place in the scene. */
+function fromFile<T>(file: string, path: string, load: (bytes: Buffer) => T): T {
+  try {
+    return load(readFileSync(file));
+  } catch (err) {
+    throw new Error(`scene: ${path}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
   }
-}
-
-/** A share of the arriving light: above 1 a surface would give back more than it gets. */
-function asReflectance(v: unknown, path: string): Vec3 {
-  const c = asVec3(v, path);
-  [c.x, c.y, c.z].forEach((n, i) => {
-    if (n < 0 || n > 1) fail(`${path}[${i}]`, 'a number in [0, 1]', n);
-  });
-  return c;
 }
 
 /** Every `max` must lie above its `min`; otherwise no ray can ever hit the object. */
@@ -186,42 +136,22 @@ function checkExtent(min: readonly number[], max: readonly number[], path: strin
   });
 }
 
-function asNonZero(v: unknown, path: string): number {
-  const n = asNumber(v, path);
-  if (n === 0) fail(path, 'a number other than 0', n);
-  return n;
-}
-
-/** The default output is `renders/<name>.png`, so the name must not lead anywhere else. */
-function asFileName(v: unknown, path: string): string {
-  const s = asString(v, path);
-  if (/[/\\:\p{Cc}]/u.test(s)) fail(path, 'a name without / \\ : or control characters', s);
-  return s;
+/** False for a triangle with its corners in line. Relative to its edges, so that a tiny one passes. */
+function hasArea(v0: Vec3, v1: Vec3, v2: Vec3): boolean {
+  const e1 = sub(v1, v0);
+  const e2 = sub(v2, v0);
+  return lengthSq(cross(e1, e2)) > 1e-24 * lengthSq(e1) * lengthSq(e2);
 }
 
 function parseTexture(json: unknown, path: string): Texture {
-  const t = asObject(json, path);
-  const type = asString(t['type'], `${path}.type`);
-  switch (type) {
+  const t = readTyped(json, path, FIELDS.textures);
+  switch (t.type) {
     case 'solid':
-      onlyFields(t, path, 'type color');
-      return new SolidColor(asReflectance(t['color'], `${path}.color`));
-    case 'checker': {
-      onlyFields(t, path, 'type a b squares');
-      const squares = t['squares'] === undefined ? 8 : asNonZero(t['squares'], `${path}.squares`);
-      return new CheckerTexture(
-        asReflectance(t['a'], `${path}.a`),
-        asReflectance(t['b'], `${path}.b`),
-        squares,
-      );
-    }
-    case 'image': {
-      onlyFields(t, path, 'type path');
-      const file = asString(t['path'], `${path}.path`);
-      return ImageTexture.fromPng(readFileSync(file));
-    }
-    default:
-      fail(`${path}.type`, 'one of solid | checker | image', type);
+      return new SolidColor(t.color);
+    case 'checker':
+      return new CheckerTexture(t.a, t.b, t.squares ?? 8);
+    case 'image':
+      return fromFile(t.path, `${path}.path`, (bytes) => ImageTexture.fromPng(bytes));
   }
 }
 
@@ -230,51 +160,25 @@ function parseMaterial(
   path: string,
   textures: ReadonlyMap<string, Texture>,
 ): Material {
-  const m = asObject(json, path);
-  const type = asString(m['type'], `${path}.type`);
-  switch (type) {
+  const m = readTyped(json, path, FIELDS.materials);
+  switch (m.type) {
     case 'lambertian':
-      onlyFields(m, path, 'type albedo');
-      return new Lambertian(asReflectance(m['albedo'], `${path}.albedo`));
+      return new Lambertian(m.albedo);
     case 'textured_lambertian': {
-      onlyFields(m, path, 'type texture');
-      const texName = asString(m['texture'], `${path}.texture`);
-      const tex = textures.get(texName);
-      if (!tex) throw new Error(`scene: ${path}.texture: unknown texture "${texName}"`);
+      const tex = textures.get(m.texture);
+      if (!tex) throw new Error(`scene: ${path}.texture: unknown texture "${m.texture}"`);
       return new TexturedLambertian(tex);
     }
-    case 'metal': {
-      onlyFields(m, path, 'type albedo roughness');
-      const roughness = m['roughness'] === undefined ? 0 : asNumber(m['roughness'], `${path}.roughness`);
-      if (roughness < 0 || roughness > 1) fail(`${path}.roughness`, 'a number in [0, 1]', roughness);
-      return new Metal(asReflectance(m['albedo'], `${path}.albedo`), roughness);
-    }
+    case 'metal':
+      return new Metal(m.albedo, m.roughness ?? 0);
     case 'dielectric':
-      onlyFields(m, path, 'type ior');
-      return new Dielectric(asIor(m['ior'], `${path}.ior`));
-    case 'rough_dielectric': {
-      onlyFields(m, path, 'type ior roughness');
-      const roughness = m['roughness'] === undefined ? 0.2 : asNumber(m['roughness'], `${path}.roughness`);
-      if (roughness < 0 || roughness > 1) fail(`${path}.roughness`, 'a number in [0, 1]', roughness);
-      return new GGXDielectric(asIor(m['ior'], `${path}.ior`), roughness);
-    }
-    case 'ggx': {
-      onlyFields(m, path, 'type albedo roughness');
-      const roughness = m['roughness'] === undefined ? 0.2 : asNumber(m['roughness'], `${path}.roughness`);
-      if (roughness < 0 || roughness > 1) fail(`${path}.roughness`, 'a number in [0, 1]', roughness);
-      return new GGXConductor(asReflectance(m['albedo'], `${path}.albedo`), roughness);
-    }
-    case 'emissive': {
-      onlyFields(m, path, 'type color intensity');
-      const intensity = m['intensity'] === undefined ? 1 : asNumber(m['intensity'], `${path}.intensity`);
-      return new Emissive(asVec3(m['color'], `${path}.color`), intensity);
-    }
-    default:
-      fail(
-        `${path}.type`,
-        'one of lambertian | textured_lambertian | metal | dielectric | rough_dielectric | ggx | emissive',
-        type,
-      );
+      return new Dielectric(m.ior);
+    case 'rough_dielectric':
+      return new GGXDielectric(m.ior, m.roughness ?? 0.2);
+    case 'ggx':
+      return new GGXConductor(m.albedo, m.roughness ?? 0.2);
+    case 'emissive':
+      return new Emissive(m.color, m.intensity ?? 1);
   }
 }
 
@@ -283,75 +187,38 @@ function parseObject(
   path: string,
   materials: ReadonlyMap<string, Material>,
 ): Hittable {
-  const o = asObject(json, path);
-  const type = asString(o['type'], `${path}.type`);
-  // Material is resolved lazily so wrapper objects (transform) need not carry one.
-  const mat = (): Material => {
-    const name = asString(o['material'], `${path}.material`);
-    const m = materials.get(name);
-    if (!m) throw new Error(`scene: ${path}.material: unknown material "${name}"`);
-    return m;
-  };
-  switch (type) {
+  const o = readTyped(json, path, FIELDS.objects);
+  if (o.type === 'transform') {
+    return Transform.build(parseObject(o.object, `${path}.object`, materials), {
+      translate: o.translate ?? vec3(0, 0, 0),
+      rotate: o.rotate ?? vec3(0, 0, 0),
+      scale: o.scale ?? 1,
+    });
+  }
+  const material = materials.get(o.material);
+  if (!material) throw new Error(`scene: ${path}.material: unknown material "${o.material}"`);
+  switch (o.type) {
     case 'sphere':
-      onlyFields(o, path, 'type center radius material');
-      // A negative radius is a sphere seen from inside: its normals point inwards.
-      return new Sphere(asVec3(o['center'], `${path}.center`), asNonZero(o['radius'], `${path}.radius`), mat());
-    case 'rect': {
-      onlyFields(o, path, 'type plane min max k material');
-      const plane = asString(o['plane'], `${path}.plane`);
-      if (plane !== 'xy' && plane !== 'xz' && plane !== 'yz') {
-        fail(`${path}.plane`, 'one of xy | xz | yz', plane);
+      return new Sphere(o.center, o.radius, material);
+    case 'rect':
+      checkExtent(o.min, o.max, path);
+      return new Rect(o.plane, o.min[0], o.min[1], o.max[0], o.max[1], o.k, material);
+    case 'box':
+      checkExtent([o.min.x, o.min.y, o.min.z], [o.max.x, o.max.y, o.max.z], path);
+      return new Box(o.min, o.max, material);
+    case 'triangle':
+      if (!hasArea(o.v0, o.v1, o.v2)) {
+        fail(path, 'a triangle whose corners are not in line', [o.v0, o.v1, o.v2]);
       }
-      const [a0, b0] = asVec2(o['min'], `${path}.min`);
-      const [a1, b1] = asVec2(o['max'], `${path}.max`);
-      checkExtent([a0, b0], [a1, b1], path);
-      return new Rect(plane as RectPlane, a0, b0, a1, b1, asNumber(o['k'], `${path}.k`), mat());
-    }
-    case 'box': {
-      onlyFields(o, path, 'type min max material');
-      const min = asVec3(o['min'], `${path}.min`);
-      const max = asVec3(o['max'], `${path}.max`);
-      checkExtent([min.x, min.y, min.z], [max.x, max.y, max.z], path);
-      return new Box(min, max, mat());
-    }
-    case 'triangle': {
-      onlyFields(o, path, 'type v0 v1 v2 material');
-      const v0 = asVec3(o['v0'], `${path}.v0`);
-      const v1 = asVec3(o['v1'], `${path}.v1`);
-      const v2 = asVec3(o['v2'], `${path}.v2`);
-      const e1 = sub(v1, v0);
-      const e2 = sub(v2, v0);
-      // Relative to the edges, so that a tiny triangle passes and corners in line do not.
-      if (!(lengthSq(cross(e1, e2)) > 1e-24 * lengthSq(e1) * lengthSq(e2))) {
-        fail(path, 'a triangle whose corners are not in line', [o['v0'], o['v1'], o['v2']]);
-      }
-      return new Triangle(v0, v1, v2, mat());
-    }
+      return new Triangle(o.v0, o.v1, o.v2, material);
     case 'mesh': {
-      onlyFields(o, path, 'type path material');
-      const file = asString(o['path'], `${path}.path`);
-      const tris = loadObjTriangles(readFileSync(file, 'utf8'), mat());
-      return tris.length > 0 ? BVHNode.build(tris) : new HittableList([]);
-    }
-    case 'transform': {
-      onlyFields(o, path, 'type object translate rotate scale');
-      const child = parseObject(o['object'], `${path}.object`, materials);
-      const opts: TransformOpts = {};
-      if (o['translate'] !== undefined) opts.translate = asVec3(o['translate'], `${path}.translate`);
-      if (o['rotate'] !== undefined) opts.rotate = asVec3(o['rotate'], `${path}.rotate`);
-      if (o['scale'] !== undefined) {
-        if (typeof o['scale'] === 'number') {
-          opts.scale = asNonZero(o['scale'], `${path}.scale`);
-        } else {
-          opts.scale = asVec3(o['scale'], `${path}.scale`);
-          [opts.scale.x, opts.scale.y, opts.scale.z].forEach((n, i) => asNonZero(n, `${path}.scale[${i}]`));
-        }
+      const place = `${path}.path`;
+      const tris = fromFile(o.path, place, (bytes) => loadObjTriangles(bytes.toString('utf8'), material));
+      if (!tris.some((t) => hasArea(t.v0, t.v1, t.v2))) {
+        fail(place, 'an OBJ file with at least one face that has an area', o.path);
       }
-      return Transform.build(child, opts);
+      return BVHNode.build(tris);
     }
-    default:
-      fail(`${path}.type`, 'one of sphere | rect | box | triangle | mesh | transform', type);
   }
 }
 
@@ -361,55 +228,59 @@ function parseBackground(json: unknown, path: string): Background {
     return () => black;
   }
   if (Array.isArray(json)) {
-    const c = asVec3(json, path);
+    // [r,g,b] is short for a solid colour, so the same row holds.
+    const c = check(FIELDS.background.solid.color, json, path);
     return () => c;
   }
-  const b = asObject(json, path);
-  const type = asString(b['type'], `${path}.type`);
-  if (type === 'solid') {
-    onlyFields(b, path, 'type color');
-    const c = asVec3(b['color'], `${path}.color`);
-    return () => c;
+  const b = readTyped(json, path, FIELDS.background);
+  switch (b.type) {
+    case 'solid':
+      return () => b.color;
+    case 'gradient':
+      return (r) => {
+        const t = 0.5 * (normalize(r.dir).y + 1);
+        return lerp(b.bottom, b.top, t);
+      };
+    case 'sky':
+      return skyBackground({
+        sunDirection: b.sun,
+        sunColor: b.sunColor ?? vec3(1, 0.95, 0.85),
+        sunIntensity: b.sunIntensity ?? 12,
+        sunAngularRadius: b.sunAngle ?? 0.05,
+        zenith: b.zenith ?? vec3(0.3, 0.5, 1),
+        horizon: b.horizon ?? vec3(0.9, 0.9, 0.95),
+        ground: b.ground ?? vec3(0.2, 0.2, 0.2),
+      });
   }
-  if (type === 'gradient') {
-    onlyFields(b, path, 'type top bottom');
-    const top = asVec3(b['top'], `${path}.top`);
-    const bottom = asVec3(b['bottom'], `${path}.bottom`);
-    return (r) => {
-      const t = 0.5 * (normalize(r.dir).y + 1);
-      return lerp(bottom, top, t);
-    };
-  }
-  if (type === 'sky') {
-    onlyFields(b, path, 'type sun sunColor sunIntensity sunAngle zenith horizon ground');
-    return skyBackground({
-      sunDirection: asVec3(b['sun'], `${path}.sun`),
-      sunColor: b['sunColor'] === undefined ? vec3(1, 0.95, 0.85) : asVec3(b['sunColor'], `${path}.sunColor`),
-      sunIntensity: b['sunIntensity'] === undefined ? 12 : asNumber(b['sunIntensity'], `${path}.sunIntensity`),
-      sunAngularRadius: b['sunAngle'] === undefined ? 0.05 : asNumber(b['sunAngle'], `${path}.sunAngle`),
-      zenith: b['zenith'] === undefined ? vec3(0.3, 0.5, 1) : asVec3(b['zenith'], `${path}.zenith`),
-      horizon: b['horizon'] === undefined ? vec3(0.9, 0.9, 0.95) : asVec3(b['horizon'], `${path}.horizon`),
-      ground: b['ground'] === undefined ? vec3(0.2, 0.2, 0.2) : asVec3(b['ground'], `${path}.ground`),
-    });
-  }
-  fail(`${path}.type`, 'one of solid | gradient | sky', type);
 }
 
 function parseEnvironment(json: unknown, path: string): EnvironmentLight {
-  const e = asObject(json, path);
-  const type = asString(e['type'], `${path}.type`);
-  const intensity = e['intensity'] === undefined ? 1 : asNumber(e['intensity'], `${path}.intensity`);
-  if (intensity < 0) fail(`${path}.intensity`, 'a non-negative number', intensity);
-  switch (type) {
+  const e = readTyped(json, path, FIELDS.environment);
+  const intensity = e.intensity ?? 1;
+  switch (e.type) {
     case 'image':
-      onlyFields(e, path, 'type path intensity');
-      return EnvironmentMap.fromHdr(readFileSync(asString(e['path'], `${path}.path`)), intensity);
+      return fromFile(e.path, `${path}.path`, (bytes) => EnvironmentMap.fromHdr(bytes, intensity));
     case 'constant':
-      onlyFields(e, path, 'type color intensity');
-      return new ConstantEnvironment(asVec3(e['color'], `${path}.color`), intensity);
-    default:
-      fail(`${path}.type`, 'one of image | constant', type);
+      return new ConstantEnvironment(e.color, intensity);
   }
+}
+
+function parseCamera(json: unknown, path: string): SceneCamera {
+  const c = read(json, path, FIELDS.camera);
+  const up = c.up ?? vec3(0, 1, 0);
+  const view = sub(c.position, c.lookAt);
+  if (!(lengthSq(view) > 0)) fail(`${path}.lookAt`, 'a point other than the position', c.lookAt);
+  if (!(lengthSq(cross(up, view)) > 1e-24 * lengthSq(up) * lengthSq(view))) {
+    fail(`${path}.up`, 'a direction across the line of sight', up);
+  }
+  return {
+    position: c.position,
+    lookAt: c.lookAt,
+    up,
+    vfovDegrees: c.vfov,
+    aperture: c.aperture ?? 0,
+    focusDist: c.focusDist,
+  };
 }
 
 /** Build a Camera for a parsed scene at the target output dimensions. */
@@ -426,62 +297,43 @@ export function cameraFor(scene: SceneDescription, width: number, height: number
 }
 
 export function parseScene(json: unknown): SceneDescription {
-  const root = asObject(json, '$');
-  onlyFields(root, '$', 'name camera background environment render textures materials objects');
-
-  const cam = asObject(root['camera'], '$.camera');
-  onlyFields(cam, '$.camera', 'position lookAt up vfov aperture focusDist');
-  const camera: SceneCamera = {
-    position: asVec3(cam['position'], '$.camera.position'),
-    lookAt: asVec3(cam['lookAt'], '$.camera.lookAt'),
-    up: cam['up'] === undefined ? vec3(0, 1, 0) : asVec3(cam['up'], '$.camera.up'),
-    vfovDegrees: asNumber(cam['vfov'], '$.camera.vfov'),
-    aperture: cam['aperture'] === undefined ? 0 : asNumber(cam['aperture'], '$.camera.aperture'),
-    focusDist: cam['focusDist'] === undefined ? undefined : asNumber(cam['focusDist'], '$.camera.focusDist'),
-  };
+  const root = read(json, '$', FIELDS.scene);
+  const camera = parseCamera(root.camera, '$.camera');
 
   // The environment doubles as the miss shader, so it excludes "background";
   // both being present would leave escaping rays with two sources of truth.
-  const envJson = root['environment'];
-  if (envJson !== undefined && root['background'] !== undefined) {
+  if (root.environment !== undefined && root.background !== undefined) {
     throw new Error('scene: $.environment: cannot be combined with $.background');
   }
-  const environment = envJson === undefined ? undefined : parseEnvironment(envJson, '$.environment');
+  const environment =
+    root.environment === undefined ? undefined : parseEnvironment(root.environment, '$.environment');
   const background: Background = environment
     ? (r) => environment.radiance(r.dir)
-    : parseBackground(root['background'], '$.background');
+    : parseBackground(root.background, '$.background');
 
-  const rd = root['render'] === undefined ? {} : asObject(root['render'], '$.render');
-  onlyFields(rd, '$.render', 'width height spp maxDepth seed toneMapping exposure');
-  const tone = rd['toneMapping'];
-  if (tone !== undefined && tone !== 'linear' && tone !== 'reinhard' && tone !== 'aces') {
-    fail('$.render.toneMapping', 'one of linear | reinhard | aces', tone);
-  }
+  const rd = read(root.render === undefined ? {} : root.render, '$.render', FIELDS.render);
   const defaults: SceneRenderDefaults = {
-    width: rd['width'] === undefined ? 480 : asPositiveInt(rd['width'], '$.render.width'),
-    height: rd['height'] === undefined ? 360 : asPositiveInt(rd['height'], '$.render.height'),
-    spp: rd['spp'] === undefined ? 64 : asPositiveInt(rd['spp'], '$.render.spp'),
-    maxDepth: rd['maxDepth'] === undefined ? 32 : asPositiveInt(rd['maxDepth'], '$.render.maxDepth'),
-    seed: rd['seed'] === undefined ? 1 : asNumber(rd['seed'], '$.render.seed'),
-    toneMapping: (tone as ToneMapOp | undefined) ?? 'linear',
-    exposure: rd['exposure'] === undefined ? 1 : asNumber(rd['exposure'], '$.render.exposure'),
+    width: rd.width ?? 480,
+    height: rd.height ?? 360,
+    spp: rd.spp ?? 64,
+    maxDepth: rd.maxDepth ?? 32,
+    seed: rd.seed ?? 1,
+    toneMapping: rd.toneMapping ?? 'linear',
+    exposure: rd.exposure ?? 1,
   };
 
   const textures = new Map<string, Texture>();
-  const texJson = asObject(root['textures'] ?? {}, '$.textures');
-  for (const [name, tj] of Object.entries(texJson)) {
+  for (const [name, tj] of Object.entries(asObject(root.textures ?? {}, '$.textures'))) {
     textures.set(name, parseTexture(tj, `$.textures.${name}`));
   }
 
   const materials = new Map<string, Material>();
-  const matsJson = asObject(root['materials'] ?? {}, '$.materials');
-  for (const [name, matJson] of Object.entries(matsJson)) {
+  for (const [name, matJson] of Object.entries(asObject(root.materials ?? {}, '$.materials'))) {
     materials.set(name, parseMaterial(matJson, `$.materials.${name}`, textures));
   }
 
-  const objsJson = root['objects'];
-  if (!Array.isArray(objsJson)) fail('$.objects', 'an array', objsJson);
-  const objects = objsJson.map((o, i) => parseObject(o, `$.objects[${i}]`, materials));
+  if (!Array.isArray(root.objects)) fail('$.objects', 'an array', root.objects);
+  const objects = root.objects.map((o, i) => parseObject(o, `$.objects[${i}]`, materials));
 
   const world: Hittable = objects.length > 0 ? BVHNode.build(objects) : new HittableList([]);
 
@@ -493,7 +345,7 @@ export function parseScene(json: unknown): SceneDescription {
   );
 
   return {
-    name: root['name'] === undefined ? 'scene' : asFileName(root['name'], '$.name'),
+    name: root.name ?? 'scene',
     camera,
     background,
     world,

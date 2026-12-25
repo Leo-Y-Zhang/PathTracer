@@ -51,15 +51,31 @@ in the error message.
 | `objects` | **yes** | Array of `sphere`, `rect`, `box`, `triangle`, `mesh` (OBJ), `transform` (recursive wrapper). |
 
 A scene that says something the renderer cannot mean is refused, because the
-alternative is a wrong picture and exit code 0. A field that is not in the format
-is an error. `roughness` and every reflected colour (`albedo`, `solid` and
-`checker` colours) lie in `[0,1]`, `ior` is finite and positive, the environment's
-`intensity` is non-negative, `toneMapping` is an enum, and
-`render.width/height/spp/maxDepth` are positive integers like the CLI flags. A thing
-without a size is refused: radius or scale 0, a `max` that is not above its `min`,
-a triangle with its corners in line. A negative radius stays legal: it is a sphere
-seen from inside, the inner wall of a glass bubble. `render.seed` is checked only
-for being a finite number (`tests/scene_refusals.test.ts`).
+alternative is a wrong picture and exit code 0. `src/scene-fields.ts` holds one
+row per field with its lawful range, and `parseScene` reads every field through it:
+
+| Fields | Lawful |
+| :-- | :-- |
+| `position`, `lookAt`, `center`, `v0` to `v2`, `translate`, `k`, `min` and `max` of a `box` | -1e11 to 1e11 |
+| `min` and `max` of a `rect` | -1e100 to 1e100 |
+| `radius`, `scale` | 1e-10 to 1e11, or the same below 0: a ball seen from inside, a mirror |
+| `ior` | 1e-10 to 1e11 |
+| `up`, `sun` | any direction with a length (1e-100 to 1e100) |
+| `vfov` | above 0 and below 180 degrees (by 1e-9) |
+| `aperture`, `focusDist` | 0 to 1e11, 1e-10 to 1e100 |
+| `color` of a light or background, `top`, `bottom`, `sunColor`, `zenith`, `horizon`, `ground`, `intensity`, `sunIntensity` | 0 to 1e30 |
+| `exposure` | 1e-30 to 1e30 |
+| `sunAngle` | 0 to pi |
+| `albedo`, `roughness`, colours of a `solid` or `checker` texture | 0 to 1 |
+| `squares` | 1e-10 to 1e12, or the same below 0 |
+| `rotate` | -1e12 to 1e12 degrees |
+| `width`, `height`; `spp`, `maxDepth` | whole numbers from 1 to 2^31 - 1; to 2^53 - 1 |
+| `seed` | -(2^53 - 1) to 2^53 - 1 |
+
+A field that is not in the table is an error. `parseScene` adds what one field alone
+cannot tell: a `max` must lie above its `min`, the corners of a triangle must not lie in
+line, a mesh needs at least one face with an area, and a camera must not look at itself
+or along its own `up`. `tests/scene_fields.test.ts` walks the whole table.
 
 Changes to the format are **additive only**. Every field added since v0.1.0 —
 `environment`, `textures`, `toneMapping`, `exposure`, `mesh`, `transform`,
@@ -209,7 +225,7 @@ fails if they differ from the committed PNG.
 
 ## What each test can prove
 
-293 tests across 34 files. The gate is
+489 tests across 36 files. The gate is
 `npm run lint && npm run typecheck && npm run build && npx vitest run`; CI runs
 exactly that, then a 64×64 4-spp smoke render to prove the CLI end to end. Tests
 run against `dist/`, so `npm test` builds first.

@@ -1,5 +1,5 @@
 # Principles
-Checked: 2026-12-24
+Checked: 2026-12-25
 
 One page for the next person who changes this code, and for anyone asked to explain it.
 
@@ -20,8 +20,9 @@ One page for the next person who changes this code, and for anyone asked to expl
   weights add up to one, `src/lights.ts`.
 - Correction tables are computed from the material when it is made. No number is copied in from outside,
   `src/ggx-energy.ts`.
-- A value that would give a wrong picture is refused with its place in the scene file, `src/scene.ts`. This holds for the
-  fields it knows; the row on misspelt fields shows where it does not hold yet.
+- Every field of a scene has its lawful range in one table, `src/scene-fields.ts`, and is read only through it. A value
+  outside is refused with its place in the scene file. A range ends at what the renderer can calculate, tried by rendering,
+  not at what looks odd. The table cannot see numbers that do not fit together; the last row below says so.
 
 ## Threat model
 Worth protecting: the claim that the light is correct. Wrong light still makes a good-looking picture, so nobody would
@@ -36,5 +37,8 @@ folder when it reads images, and limits on picture size.
 | Workers or a second run change the picture | Files compared by hash; two rows of each published picture rendered again | `tests/parallel.test.ts::multi-worker output is byte-identical`, `tests/gallery.test.ts::the committed gallery is what this code renders` |
 | A scene's `name` contains `../` and the PNG is written outside `renders/`, over any PNG the user may write to | A name with a path separator, a colon or a control character is refused | `tests/scene_refusals.test.ts::writes nothing outside renders/` |
 | A misspelt field (`backgroud`), an albedo of 5 or a sphere of radius 0 is accepted, and a wrong picture is written with success | Unknown fields, reflected colours outside 0 to 1 and things without a size are refused, with their place in the scene | `tests/scene_refusals.test.ts::a field nobody knows` |
+| A number that the renderer cannot use (exposure 0, a background of -1, a view of 180 degrees) gives a black picture and success | Each field is tried at both ends of its range, where the light must still be a number, and one step outside, where it must be refused | `tests/scene_fields.test.ts::both ends of its range`, `tests/scene_refusals.test.ts::a value that gave a black or a wrong picture` |
+| A new field is read past the table, so nothing checks it | The test writes down every field that the parser reads and compares the list with the table | `tests/scene_fields.test.ts::is not read by the parser` |
 | A small PNG texture unpacks to hundreds of megabytes (389 KB for one pixel took 400 MB) | The unpacker stops at the size that the header allows | `tests/png_decode.test.ts::stops unpacking at the size the header allows` |
 | A sample that is not a number is counted as black, and the pixel is a little too dark | It is dropped so that the pixel survives, and nobody is told | OPEN: count such samples and print the number after the render |
+| Numbers that are lawful one by one do not fit together: a round lamp 100 million times smaller than its distance, or a ball pressed 10 million times flat, still gives a wrong picture | Nothing | OPEN: the count of the row above would tell of the lamp, not of the ball |

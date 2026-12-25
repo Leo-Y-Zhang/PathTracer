@@ -15,11 +15,12 @@ Fresnel), not just code paths.
 - `src/` — flat core modules: `vec3.ts`, `ray.ts`, `camera.ts`, `bvh.ts`,
   `integrator.ts`, `materials.ts`, `microfacet.ts`, `sampling.ts`, `sky.ts`,
   `hdr.ts`, `texture.ts`, `png.ts`, `parallel.ts`, `render-worker.ts`,
-  `cli.ts`, plus `src/geometry/` (sphere/box/rect/triangle/transform) and
+  `cli.ts`, `scene.ts`, `scene-fields.ts` (every scene field with its lawful
+  range), plus `src/geometry/` (sphere/box/rect/triangle/transform) and
   `src/io/obj.ts`.
 - `src/tools/` — deterministic asset generators (`make-sky-hdr.ts`,
   `make-knot-obj.ts`) invoked by `npm run assets:all`.
-- `tests/` — flat, one file per concern (35 test files plus `fixtures/` and `helpers.ts`, 342 tests), including
+- `tests/` — flat, one file per concern (36 test files plus `fixtures/` and `helpers.ts`, 489 tests), including
   `skylight_scene.test.ts` (SHA-256 byte-identity across runs/threads) and
   `cli.test.ts` (spawns the built CLI as a subprocess).
 - `scenes/` — JSON scene descriptions; `renders/` — committed gallery PNGs;
@@ -43,7 +44,7 @@ npm run typecheck   # tsc --noEmit
 ## Test
 
 ```
-npm test            # runs `npm run build` (tsc -p tsconfig.build.json), then vitest run — 35 files, 342 tests, 15-30s on CI
+npm test            # runs `npm run build` (tsc -p tsconfig.build.json), then vitest run — 36 files, 489 tests, 15-30s on CI
 ```
 Fastest useful subset — most test files import `src/*.ts` directly (vitest
 transpiles TS on the fly) and need **no** prior build; only `cli.test.ts`
