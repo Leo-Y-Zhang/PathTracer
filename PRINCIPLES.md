@@ -1,5 +1,5 @@
 # Principles
-Checked: 2026-12-25
+Checked: 2026-12-31
 
 One page for the next person who changes this code, and for anyone asked to explain it.
 
@@ -38,7 +38,7 @@ folder when it reads images, and limits on picture size.
 | Light is gained or lost at a bounce, or a lamp falls off wrongly, which an even sky cannot show | Closed rooms of known brightness, and a floor under one lamp against the exact formula, found by aiming and by bouncing | `tests/integrator.test.ts::white furnace with multiple bounces`, `tests/closed_form.test.ts::a matt floor under one lamp against the exact answer` |
 | A stretched or moved object gets a wrong normal, or glass inside it never sees its back face | Entry and exit points compared with the ellipsoid formula | `tests/closed_form.test.ts::hits lie on the surface, with the gradient as normal` |
 | The search tree misses the nearest object | The same rays against every object in turn | `tests/bvh.test.ts::matches on a mixed scene` |
-| Workers or a second run change the picture | Files compared by hash; two rows of each published picture rendered again | `tests/parallel.test.ts::multi-worker output is byte-identical`, `tests/gallery.test.ts::the committed gallery is what this code renders` |
+| Workers or a second run change the picture | Files compared by hash; two rows of each published picture rendered again on every push, and every picture in full when something that decides a pixel changes and once a month | `tests/parallel.test.ts::multi-worker output is byte-identical`, `tests/gallery.test.ts::the committed gallery is what this code renders`, `.github/workflows/gallery.yml` |
 | A scene's `name` contains `../` and the PNG is written outside `renders/`, over any PNG the user may write to | A name with a path separator, a colon or a control character is refused | `tests/scene_refusals.test.ts::writes nothing outside renders/` |
 | A misspelt field (`backgroud`), an albedo of 5 or a sphere of radius 0 is accepted, and a wrong picture is written with success | Unknown fields, reflected colours outside 0 to 1 and things without a size are refused, with their place in the scene | `tests/scene_refusals.test.ts::a field nobody knows` |
 | A number that the renderer cannot use (exposure 0, a background of -1, a view of 180 degrees) gives a black picture and success | Each field is tried at both ends of its range, where the light must still be a number, and one step outside, where it must be refused | `tests/scene_fields.test.ts::both ends of its range`, `tests/scene_refusals.test.ts::a value that gave a black or a wrong picture` |

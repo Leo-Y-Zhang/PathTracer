@@ -1,0 +1,44 @@
+name: gallery
+
+# Renders every picture of the README again, in full, and compares the files
+# byte for byte. The unit tests do this for two rows of each picture on every
+# push; the whole gallery takes minutes, so it runs when something that decides
+# a pixel changes, and once a month.
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'scenes/**'
+      - 'assets/**'
+      - 'renders/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - '.github/workflows/gallery.yml'
+  schedule:
+    - cron: '17 4 3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Remove the committed pictures and assets
+        run: rm renders/*.png assets/sky.hdr assets/knot.obj
+      - run: npm run assets:all
+      - run: npm run render:all
+      - name: Compare with the commit
+        run: |
+          git status --short -- renders assets
+          test -z "$(git status --porcelain -- renders assets)"
+          sha256sum renders/*.png
