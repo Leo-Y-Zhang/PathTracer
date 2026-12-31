@@ -41,6 +41,18 @@
 - Fixed: a triangle with edges of 1e-6 or less, or a larger one under a large `scale`,
   was invisible, and a `scale` below 1e-4 was refused as a singular matrix. Both now
   render. The gallery is unchanged.
+- Fixed: a scene in a large unit was too dark or black, because every ray skipped the
+  first 1e-4 of its way: a room 0.001 wide lost 3 % of its light, one of 0.00001 all of
+  it. Each hit now carries a bound on its rounding error and the next ray starts that far
+  off the surface, so a room is the same from 1e-50 to 1e50, and a gap of 0.05 at
+  coordinates of 1e13 keeps its light. The committed gallery is rendered again: 211
+  pixels in four pictures differ, where a ray used to skip something nearer than 1e-4.
+- Fixed: a round lamp or a flattened ball was wrong when it was about 1e7 times smaller
+  than its distance or its width, or more (0.70 for 0.50 at 1e8). Both are right to 1e12.
+- The CLI prints how many samples were not a number. They count as black and used to be
+  dropped in silence.
+- `hit(ray, tMin, tMax)` finds hits above `tMin`, no longer at it, so 0 is a good
+  `tMin`, and a `HitRecord` has a field `error`.
 - Fixed: a scene's `name` can no longer lead the default output out of `renders/`.
 - Fixed: the PNG decoder unpacks no more than the header allows. One pixel in a
   389 KB file used to take 400 MB.

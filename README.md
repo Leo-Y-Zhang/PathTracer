@@ -96,7 +96,7 @@ the analytic sky, with depth of field and ACES tone mapping.*
 git clone https://github.com/Leo-Y-Zhang/PathTracer.git
 cd PathTracer
 npm ci
-npm test          # builds, then runs 502 tests (36 suites)
+npm test          # builds, then runs 549 tests (37 suites)
 npm run typecheck # strict tsc --noEmit (separate from npm test)
 ```
 
@@ -178,12 +178,13 @@ Tests validate physics against analytic ground truth, not snapshots:
 | **Cosine-weighted sampling** (`tests/materials.test.ts`) | mean cos(theta) = 2/3 (analytic value under pdf = cos/pi), correct hemisphere, uniform azimuth |
 | **Fresnel** | Schlick at normal incidence equals ((n1-n2)/(n1+n2))^2; grazing incidence -> 1 |
 | **Intersections** (`tests/sphere.test.ts`, `triangle`, `rect-box`) | hit t, point, normal and front-face flags against hand-computed values |
+| **Rounding** (`tests/rounding.test.ts`) | no fixed ray epsilon: every hit carries an error bound (PBRT 4, section 6.8). A room with every shape gives the same picture bit for bit with all lengths times 2^-160 to 2^160, and the same to 1e-8 a million sizes away from the origin; no light leaks, no self-shadowing |
 | **BVH = brute force** (`tests/bvh.test.ts`) | identical hits over seeded random scenes of mixed primitives |
 | **Determinism** (`tests/determinism.test.ts`, `tests/cli.test.ts`) | same seed -> identical SHA-256 of PNG bytes, in-process and via the CLI |
 | **PNG format** (`tests/png.test.ts`) | signature, IHDR dimensions, chunk CRCs vs known answers, DEFLATE roundtrip |
 
 ```bash
-npm test          # 502 tests
+npm test          # 549 tests
 npx tsc --noEmit  # strict, noUncheckedIndexedAccess
 ```
 
@@ -197,7 +198,7 @@ src/
   sampling.ts         sphere / disk / cosine-hemisphere / stratified samplers
   mat3.ts             3x3 matrices for instance transforms
   aabb.ts             axis-aligned bounding boxes (slab test)
-  hittable.ts         HitRecord (incl. UVs), face-normal orientation, list
+  hittable.ts         HitRecord (incl. UVs and error bound), leaving a surface, list
   lights.ts           AreaLight sampling API + LightList (NEE, incl. environment)
   hdr.ts              Radiance RGBE (.hdr) codec - header, RLE/flat scanlines
   envlight.ts         environment lights: constant + equirect map (2D CDF)
@@ -226,7 +227,7 @@ src/
 scenes/               committed scenes (cornell, spheres, night, showcase, skylight)
 assets/               committed .hdr + .obj, regenerated exactly by assets:all
 renders/              committed gallery PNGs, reproducible via render:all
-tests/                36 suites / 502 tests, including the furnace + NEE + GGX + environment validations
+tests/                37 suites / 549 tests, including the furnace + NEE + GGX + environment validations
 ```
 
 ### Scene format

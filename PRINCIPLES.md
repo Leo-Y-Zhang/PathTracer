@@ -22,11 +22,12 @@ One page for the next person who changes this code, and for anyone asked to expl
   `src/ggx-energy.ts`.
 - Every field of a scene has its lawful range in one table, `src/scene-fields.ts`, and is read only through it. A value
   outside is refused with its place in the scene file. A range ends where a rendered picture turned wrong, or before,
-  not at what looks odd. The table cannot see numbers that do not fit together; the last row below says so.
-- A ray starts a little off the surface it leaves, and further off the larger its coordinates are (`firstHit` in
-  `src/integrator.ts`); a point on a ball is put back onto the ball (`src/geometry/sphere.ts`). So metres and
-  kilometres give the same picture. The unit must not be so large that things become smaller than that little bit: see
-  the row on tiny scenes below.
+  not at what looks odd. The table cannot see numbers that do not fit together; the last two rows below say so.
+- One rule for rounding: each hit carries a bound on its own error along each axis, worked out by the shape from its
+  numbers, and the next ray starts that far off the surface, along the normal, on the side it goes to (`leave` in
+  `src/hittable.ts`; Pharr, Jakob and Humphreys, Physically Based Rendering, 4th edition, section 6.8). No distance is
+  fixed anywhere, so the unit of a scene does not matter. A new shape has to give such a bound;
+  `tests/rounding.test.ts` tries every shape at random.
 
 ## Threat model
 Worth protecting: the claim that the light is correct. Wrong light still makes a good-looking picture, so nobody would
@@ -45,7 +46,8 @@ folder when it reads images, and limits on picture size.
 | A thing far from the camera or from the origin comes out too dark, because a rounded point lies below its own surface | The same grey things from size 1 to the end of the coordinates, which must reflect half of the light | `tests/scene_fields.test.ts::grey things reflect half of the light`, `tests/scene_fields.test.ts::the Earth keeps its light` |
 | A new field is read past the table, so nothing checks it | The test writes down every field that the parser reads and compares the list with the table | `tests/scene_fields.test.ts::is not read by the parser` |
 | A small PNG texture unpacks to hundreds of megabytes (389 KB for one pixel took 400 MB) | The unpacker stops at the size that the header allows | `tests/png_decode.test.ts::stops unpacking at the size the header allows` |
-| A sample that is not a number is counted as black, and the pixel is a little too dark | It is dropped so that the pixel survives, and nobody is told | OPEN: count such samples and print the number after the render |
-| A scene in a very large unit, where all lengths are below about 1e-4 (a room times 0.00001, the Earth in light years), comes out black with success, because a ray starts 1e-4 off a surface | Nothing | OPEN: make that distance a share of the size of the scene; until then choose a unit in which things measure about 1 |
-| A narrow gap very far from the origin is skipped: at coordinates of 1e13 a ray starts 0.14 off a surface, so a table with a lamp 0.05 above it shows 0.06 for 0.50, with success | Nothing. At 3e12 the same lamp is still right, and so is a gap of 0.2 at 1e13 | OPEN: compare the gaps with the coordinates when the scene is read; until then put the middle of the scene near the origin |
-| Numbers that are lawful one by one do not fit together: a round lamp 100 million times smaller than its distance, or a ball pressed 10 million times flat, still gives a wrong picture | Nothing. Counting samples that are not a number would not tell: the light stays a number, 0.695 for 0.500 with that lamp | OPEN: compare the size of a thing with its distance when the scene is read |
+| A sample that is not a number counts as black, the pixel is too dark, and nobody is told | Such samples are counted, by every worker, and the number is printed after the render | `tests/rounding.test.ts::are told after the render, the same number with one worker and with three` |
+| A scene in a large unit comes out dark or black, because a ray skips a fixed distance: at 1e-4 a room 0.001 wide lost 3 % of its light and one of 0.00001 all of it | The distance is the error bound of the hit. All lengths times a power of two, from 2^-160 to 2^160, give the same picture bit for bit | `tests/rounding.test.ts::every pixel bit for bit` |
+| A ray meets the surface it leaves (dark speckles), or passes a wall (light leaks), in some unit or far from the origin | The same bound: each sample on a grey thing is exactly half, and a dark room under a sky of 1e6 stays 0. Moved by 1e6 times its size, a room differs by 1e-8 of its light | `tests/rounding.test.ts::no dark speckle on grey things`, `tests/rounding.test.ts::no light leaks into a dark room`, `tests/rounding.test.ts::never meets it again` |
+| Numbers that are lawful one by one do not fit together: a round lamp 100 million times smaller than its distance showed 0.70 for 0.50, a ball pressed as flat 0.61 | A form of the ball test and of the cone towards a lamp that keeps its digits: both are right to a ratio of 1e12 | `tests/rounding.test.ts::a ball lamp`, `tests/rounding.test.ts::a ball pressed` |
+| Something is smaller than a number of 64 bits can hold beside its coordinates: a gap of 0.05 is right at 1e13 and lost at 1e14, a room of size 2 is 1 % off at 1e13 and 4 to 7 % at 3e13, with success | Nothing. Only scenes 1e13 times further out than they are large are touched | `tests/rounding.test.ts::keeps its light at a height of` for the part that is right. Beyond it OPEN: keep the middle of the scene near the origin |
