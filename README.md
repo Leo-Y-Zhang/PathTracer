@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/Leo-Y-Zhang/PathTracer/actions/workflows/ci.yml/badge.svg)](https://github.com/Leo-Y-Zhang/PathTracer/actions/workflows/ci.yml)
 
+![Skylight: OBJ torus knot mesh under an HDR environment sampled by NEE](renders/skylight.png)
+
 PathTracer turns a JSON scene description into a rendered image by simulating
 how light actually travels: it traces rays back from the camera, bounce by
 bounce, until they find a light.
@@ -23,15 +25,14 @@ not just the code.
 ## Gallery
 
 All images are rendered by this repository's code via `npm run render:all`
-(deterministic - re-running reproduces these exact files).
+(deterministic - re-running reproduces these exact files, which
+[a workflow](.github/workflows/gallery.yml) checks byte for byte).
 
-![Skylight: OBJ torus knot mesh under an HDR environment sampled by NEE](renders/skylight.png)
-
-*Skylight (500x320): a copper GGX (2,3)-torus-knot OBJ mesh (smooth normals,
+The picture at the top is *Skylight* (500x320): a copper GGX (2,3)-torus-knot OBJ mesh (smooth normals,
 instance transform), glass and silver spheres, lit entirely by a committed
 equirectangular HDR sky that next-event estimation importance-samples. Both
 assets are generated deterministically by in-tree scripts (`npm run
-assets:all`) - nothing downloaded.*
+assets:all`) - nothing downloaded.
 
 ![Showcase: GGX metals, glass, checker texture, sky, depth of field](renders/showcase.png)
 
