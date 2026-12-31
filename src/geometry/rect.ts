@@ -1,14 +1,12 @@
 import { dot, lengthSq, normalize, sub, vec3, type Vec3 } from '../vec3.js';
-import { at, ray, type Ray } from '../ray.js';
+import { ray, type Ray } from '../ray.js';
 import { AABB } from '../aabb.js';
-import { faceNormal, type HitRecord, type Hittable } from '../hittable.js';
+import { UNIT, faceNormal, type HitRecord, type Hittable } from '../hittable.js';
 import type { AreaLight } from '../lights.js';
 import type { Rng } from '../rng.js';
 import type { Material } from '../materials.js';
 
 export type RectPlane = 'xy' | 'xz' | 'yz';
-
-const PAD = 1e-4;
 
 /**
  * Axis-aligned rectangle. `plane` names the two free axes; `k` is the fixed
@@ -16,6 +14,12 @@ const PAD = 1e-4;
  * free axes in the order the plane name lists them, e.g. for 'xz' a = x, b = z.
  */
 export class Rect implements Hittable, AreaLight {
+  /**
+   * The point is exactly in the plane. The step off it is for another surface that was moved into the same plane, and
+   * whose plane is therefore rounded in another way.
+   */
+  private readonly error: Vec3;
+
   constructor(
     readonly plane: RectPlane,
     readonly a0: number,
@@ -24,7 +28,10 @@ export class Rect implements Hittable, AreaLight {
     readonly b1: number,
     readonly k: number,
     readonly material: Material,
-  ) {}
+  ) {
+    const e = 4 * UNIT * Math.abs(k);
+    this.error = vec3(plane === 'yz' ? e : 0, plane === 'xz' ? e : 0, plane === 'xy' ? e : 0);
+  }
 
   hit(r: Ray, tMin: number, tMax: number): HitRecord | null {
     let t: number;
@@ -54,24 +61,24 @@ export class Rect implements Hittable, AreaLight {
         outward = vec3(1, 0, 0);
         break;
     }
-    if (t < tMin || t > tMax) return null;
+    if (!(t > tMin && t <= tMax)) return null;
     if (a < this.a0 || a > this.a1 || b < this.b0 || b > this.b1) return null;
     const { normal, frontFace } = faceNormal(r.dir, outward);
     const uv = {
       u: (a - this.a0) / (this.a1 - this.a0),
       v: (b - this.b0) / (this.b1 - this.b0),
     };
-    return { t, point: at(r, t), normal, frontFace, material: this.material, uv };
+    return { t, point: this.pointAt(a, b), normal, error: this.error, frontFace, material: this.material, uv };
   }
 
   boundingBox(): AABB {
     switch (this.plane) {
       case 'xy':
-        return new AABB(vec3(this.a0, this.b0, this.k - PAD), vec3(this.a1, this.b1, this.k + PAD));
+        return new AABB(vec3(this.a0, this.b0, this.k), vec3(this.a1, this.b1, this.k));
       case 'xz':
-        return new AABB(vec3(this.a0, this.k - PAD, this.b0), vec3(this.a1, this.k + PAD, this.b1));
+        return new AABB(vec3(this.a0, this.k, this.b0), vec3(this.a1, this.k, this.b1));
       case 'yz':
-        return new AABB(vec3(this.k - PAD, this.a0, this.b0), vec3(this.k + PAD, this.a1, this.b1));
+        return new AABB(vec3(this.k, this.a0, this.b0), vec3(this.k, this.a1, this.b1));
     }
   }
 
@@ -96,7 +103,7 @@ export class Rect implements Hittable, AreaLight {
   // solid-angle pdf converts the uniform-area density 1/area by the standard
   // dA->dw Jacobian dist^2 / cos(theta_light).
   pdfValue(origin: Vec3, dir: Vec3): number {
-    const rec = this.hit(ray(origin, dir), 1e-4, Infinity);
+    const rec = this.hit(ray(origin, dir), 0, Infinity);
     if (!rec) return 0;
     const d = sub(rec.point, origin);
     const distSq = lengthSq(d);

@@ -15,7 +15,7 @@ import { expectVecClose } from './helpers.js';
 const whiteEnv: Background = () => vec3(1, 1, 1);
 
 function hit(material: Material, normal = vec3(0, 0, 1)): HitRecord {
-  return { t: 1, point: vec3(0, 0, 0), normal, frontFace: true, material };
+  return { t: 1, point: vec3(0, 0, 0), error: vec3(0, 0, 0), normal, frontFace: true, material };
 }
 
 describe('GGX microfacet math', () => {

@@ -46,7 +46,7 @@ function furnace(material: GGXConductor, spp: number): Vec3 {
 
 function hitFor(material: GGXConductor, mu: number): { hit: HitRecord; wo: Vec3 } {
   const wo = normalize(vec3(Math.sqrt(Math.max(0, 1 - mu * mu)), 0, mu));
-  return { hit: { t: 1, point: vec3(0, 0, 0), normal: N, frontFace: true, material }, wo };
+  return { hit: { t: 1, point: vec3(0, 0, 0), error: vec3(0, 0, 0), normal: N, frontFace: true, material }, wo };
 }
 
 /** Mean scatter attenuation (rejections count as zero) = directional albedo. */

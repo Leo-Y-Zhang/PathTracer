@@ -45,7 +45,7 @@ function meanAttenuation(
   samples: number,
 ): number {
   const wo = normalize(vec3(Math.sqrt(Math.max(0, 1 - mu * mu)), 0, mu));
-  const hit: HitRecord = { t: 1, point: vec3(0, 0, 0), normal: N, frontFace, material };
+  const hit: HitRecord = { t: 1, point: vec3(0, 0, 0), error: vec3(0, 0, 0), normal: N, frontFace, material };
   const rIn = ray(wo, vec3(-wo.x, -wo.y, -wo.z));
   const rng = new Rng(11);
   let sum = 0;

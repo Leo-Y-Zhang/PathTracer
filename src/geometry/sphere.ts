@@ -1,7 +1,7 @@
-import { add, dot, lengthSq, normalize, scale, sub, vec3, type Vec3 } from '../vec3.js';
+import { abs, add, dot, lengthSq, normalize, scale, sub, vec3, type Vec3 } from '../vec3.js';
 import { at, ray, type Ray } from '../ray.js';
 import { AABB } from '../aabb.js';
-import { faceNormal, type HitRecord, type Hittable } from '../hittable.js';
+import { UNIT, faceNormal, type HitRecord, type Hittable } from '../hittable.js';
 import { orthonormalBasis, randomUnitVector } from '../sampling.js';
 import type { AreaLight } from '../lights.js';
 import type { Rng } from '../rng.js';
@@ -14,35 +14,51 @@ function sphereUV(p: Vec3): { u: number; v: number } {
   return { u: phi / (2 * Math.PI), v: theta / Math.PI };
 }
 
+/** 1 - cos of the half angle of a cone, from the square of its sine; written so that a narrow cone keeps its digits. */
+function coneDepth(sinSq: number): number {
+  return sinSq / (1 + Math.sqrt(1 - sinSq));
+}
+
 export class Sphere implements Hittable, AreaLight {
+  private readonly error: Vec3;
+
   constructor(
     readonly center: Vec3,
     readonly radius: number,
     readonly material: Material,
-  ) {}
+  ) {
+    const R = Math.abs(radius);
+    this.error = scale(add(abs(center), vec3(R, R, R)), 16 * UNIT);
+  }
 
   hit(r: Ray, tMin: number, tMax: number): HitRecord | null {
     const oc = sub(r.origin, this.center);
     const a = dot(r.dir, r.dir);
     const halfB = dot(oc, r.dir);
-    const c = dot(oc, oc) - this.radius * this.radius;
-    const discriminant = halfB * halfB - a * c;
-    if (discriminant < 0) return null;
-    const sqrtD = Math.sqrt(discriminant);
-
-    let root = (-halfB - sqrtD) / a;
-    if (root < tMin || root > tMax) {
-      root = (-halfB + sqrtD) / a;
-      if (root < tMin || root > tMax) return null;
-    }
+    // How far the line passes from the centre, against the radius. Of halfB^2 - a c nothing is left where the ball is
+    // 1e8 times smaller than its distance. (Haines, Guenther, Akenine-Moller: Ray Tracing Gems, chapter 7.)
+    const k = halfB / a;
+    const px = oc.x - k * r.dir.x;
+    const py = oc.y - k * r.dir.y;
+    const pz = oc.z - k * r.dir.z;
+    const R = Math.abs(this.radius);
+    const inside = R * R - (px * px + py * py + pz * pz);
+    if (!(inside >= 0)) return null;
+    // Neither root is a difference of nearly equal numbers, and which side of the ball the ray starts on, the sign of c,
+    // decides alone whether the near root lies in front of it.
+    const c = dot(oc, oc) - R * R;
+    const q = Math.sqrt(a * inside) + Math.abs(halfB);
+    let root = halfB < 0 ? c / q : -q / a;
+    if (!(root > tMin)) root = halfB < 0 ? q / a : -c / q;
+    if (!(root > tMin && root <= tMax)) return null;
 
     // Seen from far away the root is rounded by more than the ray is kept off a surface, and the point would lie
     // inside the ball, in the dark. The direction from the centre is right, so the point goes back onto the surface.
     const out = normalize(sub(at(r, root), this.center));
-    const point = add(this.center, scale(out, Math.abs(this.radius)));
+    const point = add(this.center, scale(out, R));
     const outward = this.radius > 0 ? out : scale(out, -1);
     const { normal, frontFace } = faceNormal(r.dir, outward);
-    return { t: root, point, normal, frontFace, material: this.material, uv: sphereUV(outward) };
+    return { t: root, point, normal, error: this.error, frontFace, material: this.material, uv: sphereUV(outward) };
   }
 
   boundingBox(): AABB {
@@ -57,9 +73,8 @@ export class Sphere implements Hittable, AreaLight {
     const distSq = lengthSq(sub(this.center, origin));
     const rSq = this.radius * this.radius;
     if (distSq <= rSq) return 1 / (4 * Math.PI);
-    if (!this.hit(ray(origin, dir), 1e-4, Infinity)) return 0;
-    const cosThetaMax = Math.sqrt(Math.max(0, 1 - rSq / distSq));
-    return 1 / (2 * Math.PI * (1 - cosThetaMax));
+    if (!this.hit(ray(origin, dir), 0, Infinity)) return 0;
+    return 1 / (2 * Math.PI * coneDepth(rSq / distSq));
   }
 
   sampleTowards(origin: Vec3, rng: Rng): Vec3 {
@@ -68,11 +83,11 @@ export class Sphere implements Hittable, AreaLight {
     const rSq = this.radius * this.radius;
     if (distSq <= rSq) return randomUnitVector(rng);
     const dist = Math.sqrt(distSq);
-    const cosThetaMax = Math.sqrt(Math.max(0, 1 - rSq / distSq));
     const u1 = rng.float();
     const u2 = rng.float();
-    const cosTheta = 1 - u1 * (1 - cosThetaMax);
-    const sinTheta = Math.sqrt(Math.max(0, 1 - cosTheta * cosTheta));
+    const depth = u1 * coneDepth(rSq / distSq);
+    const cosTheta = 1 - depth;
+    const sinTheta = Math.sqrt(depth * (2 - depth));
     const phi = 2 * Math.PI * u2;
     const onb = orthonormalBasis(scale(toCenter, 1 / dist));
     return normalize(

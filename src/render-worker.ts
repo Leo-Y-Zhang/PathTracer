@@ -7,7 +7,7 @@
  */
 import { parentPort, workerData } from 'node:worker_threads';
 import { cameraFor, parseScene } from './scene.js';
-import { renderRows, type RenderSettings } from './integrator.js';
+import { renderRows, type RenderSettings, type Tally } from './integrator.js';
 
 interface WorkerInput {
   sceneJson: unknown;
@@ -19,6 +19,7 @@ interface WorkerInput {
 const { sceneJson, settings, rowStart, rowEnd } = workerData as WorkerInput;
 const scene = parseScene(sceneJson);
 const camera = cameraFor(scene, settings.width, settings.height);
+const tally: Tally = { notANumber: 0 };
 const band = renderRows(
   scene.world,
   camera,
@@ -27,6 +28,7 @@ const band = renderRows(
   rowStart,
   rowEnd,
   scene.lights.count > 0 ? scene.lights : undefined,
+  tally,
 );
 const buffer = band.buffer as ArrayBuffer;
-parentPort?.postMessage({ rowStart, buffer }, [buffer]);
+parentPort?.postMessage({ rowStart, buffer, notANumber: tally.notANumber }, [buffer]);

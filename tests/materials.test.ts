@@ -16,7 +16,7 @@ import { fresnelDielectric } from '../src/microfacet.js';
 import { expectVecClose } from './helpers.js';
 
 function hitAt(normal: { x: number; y: number; z: number }, frontFace: boolean, material: Material): HitRecord {
-  return { t: 1, point: vec3(0, 0, 0), normal, frontFace, material };
+  return { t: 1, point: vec3(0, 0, 0), error: vec3(0, 0, 0), normal, frontFace, material };
 }
 
 describe('cosine-weighted hemisphere sampling', () => {

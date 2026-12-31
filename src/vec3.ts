@@ -36,6 +36,10 @@ export function neg(a: Vec3): Vec3 {
   return vec3(-a.x, -a.y, -a.z);
 }
 
+export function abs(a: Vec3): Vec3 {
+  return vec3(Math.abs(a.x), Math.abs(a.y), Math.abs(a.z));
+}
+
 export function dot(a: Vec3, b: Vec3): number {
   return a.x * b.x + a.y * b.y + a.z * b.z;
 }

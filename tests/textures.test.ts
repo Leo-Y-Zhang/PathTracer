@@ -56,7 +56,7 @@ describe('procedural textures', () => {
 });
 
 function hitWithUv(u: number, v: number, material: HitRecord['material']): HitRecord {
-  return { t: 1, point: vec3(0, 0, 0), normal: vec3(0, 0, 1), frontFace: true, material, uv: { u, v } };
+  return { t: 1, point: vec3(0, 0, 0), error: vec3(0, 0, 0), normal: vec3(0, 0, 1), frontFace: true, material, uv: { u, v } };
 }
 
 describe('TexturedLambertian', () => {

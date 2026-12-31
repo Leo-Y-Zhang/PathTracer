@@ -36,8 +36,8 @@ export const REACH = 2 * COORDINATE.high;
 const FAR = 1e150;
 /** How far a wall reaches. Rounding runs along the wall there and does no harm. */
 const EXTENT: Range = { low: -FAR, high: FAR };
-/** Nothing is seen from nearer than 1e-4, and beside the square of that the square of a smaller size is lost. */
-const SIZE: Range = { low: 1e-10, high: COORDINATE.high };
+/** As far below 1 as coordinates go above it. Below that, products of a triangle's edges leave the numbers. */
+const SIZE: Range = { low: 1e-60, high: COORDINATE.high };
 /** A radius below zero is a ball seen from inside. */
 const RADIUS: Range = { ...SIZE, mirrored: true };
 /** Below zero it mirrors. It may turn light years into metres; what it blows up too far, `parseScene` refuses. */
