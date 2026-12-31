@@ -56,9 +56,11 @@ npx vitest run tests/vec3.test.ts
 ## Verification gate (source of truth)
 
 CI's `test` job — lint, typecheck, build, `vitest run`, plus a small
-deterministic CLI smoke render — is the gate; full gallery renders
-(`npm run render:all`) are intentionally excluded from CI (minutes each) and
-are not part of the verification signal. Within the suite, the
+deterministic CLI smoke render — is the gate on every push. Full gallery
+renders (`npm run render:all`) take minutes, so they have a workflow of their
+own, `gallery.yml`: on a pull request that touches what decides a pixel, once a
+month and by hand, it renders every picture and asset again and fails if one
+byte differs. Within the suite, the
 physics-validation tests (`ggx_energy.test.ts`, furnace-test style checks in
 `materials.test.ts`/`integrator.test.ts`, and the SHA-256 determinism assert
 in `skylight_scene.test.ts`) are what the README leans on as evidence the
@@ -68,8 +70,8 @@ renderer is unbiased and reproducible, not merely "runs without throwing".
 
 - None specific — `npm ci` and `npm test` both ran clean in this container;
   no network, browser, or GPU dependency.
-- `npm audit` reports 2 moderate-severity vulnerabilities in devDependencies
-  (not investigated; out of scope).
+- What `npm audit` reports can only concern development tools: the package has no
+  runtime dependencies. Dependabot opens the bumps.
 - Node `engines` requires `^20.19.0 || ^22.13.0 || >=24`.
 
 ## CI / conventions

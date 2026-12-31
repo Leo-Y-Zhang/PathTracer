@@ -218,14 +218,16 @@ Nothing is deployed, nothing is stateful, nothing is published. The undo for any
 change is `git revert`, and it is complete: no database to migrate back, no
 cache to invalidate, no client on an old version. Renders are pure functions of
 `(scene, settings, code)`, so a reverted commit reproduces the previous images
-exactly — checked in practice by re-running `npm run render:all` and diffing the
-committed gallery.
+exactly — `.github/workflows/gallery.yml` re-runs `npm run render:all` and
+compares every file with the committed gallery.
 
 The one artefact that must be reverted *with* the code is `renders/`. A commit
 that changes rendering physics without regenerating the gallery leaves the
 repository self-inconsistent. That happened after v1.2.0: two sampling fixes left
-the gallery behind. `tests/gallery.test.ts` now renders two rows of each scene and
-fails if they differ from the committed PNG.
+the gallery behind. `tests/gallery.test.ts` now renders two rows of each scene on
+every push and fails if they differ from the committed PNG; the gallery workflow
+does the same for whole pictures whenever code, scenes, assets or the toolchain
+change, and once a month.
 
 ## What each test can prove
 

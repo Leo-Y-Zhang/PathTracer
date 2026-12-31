@@ -12,6 +12,8 @@ on:
       - 'assets/**'
       - 'renders/**'
       - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
       - '.github/workflows/gallery.yml'
   schedule:
     - cron: '17 4 3 * *'
