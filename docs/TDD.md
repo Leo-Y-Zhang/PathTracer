@@ -231,7 +231,7 @@ change, and once a month.
 
 ## What each test can prove
 
-549 tests across 37 files. The gate is
+555 tests across 37 files. The gate is
 `npm run lint && npm run typecheck && npm run build && npx vitest run`; CI runs
 exactly that, then a 64×64 4-spp smoke render to prove the CLI end to end. Tests
 run against `dist/`, so `npm test` builds first.

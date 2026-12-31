@@ -49,12 +49,20 @@ export class Sphere implements Hittable, AreaLight {
     const c = dot(oc, oc) - R * R;
     const q = Math.sqrt(a * inside) + Math.abs(halfB);
     let root = halfB < 0 ? c / q : -q / a;
-    if (!(root > tMin)) root = halfB < 0 ? q / a : -c / q;
+    const near = root > tMin;
+    if (!near) root = halfB < 0 ? q / a : -c / q;
     if (!(root > tMin && root <= tMax)) return null;
 
     // Seen from far away the root is rounded by more than the ray is kept off a surface, and the point would lie
     // inside the ball, in the dark. The direction from the centre is right, so the point goes back onto the surface.
-    const out = normalize(sub(at(r, root), this.center));
+    let off = sub(at(r, root), this.center);
+    const share = lengthSq(off) / (R * R);
+    if (!(share > 0.25 && share < 4)) {
+      // The ball is smaller than the last digit of its distance, and the point lies anywhere. From the middle of the
+      // chord it is half a chord to the near side, against the ray, and as far to the other one.
+      off = add(vec3(px, py, pz), scale(r.dir, (near ? -1 : 1) * Math.sqrt(inside / a)));
+    }
+    const out = normalize(off);
     const point = add(this.center, scale(out, R));
     const outward = this.radius > 0 ? out : scale(out, -1);
     const { normal, frontFace } = faceNormal(r.dir, outward);

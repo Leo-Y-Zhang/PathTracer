@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Box } from '../src/geometry/box.js';
 import { Rect } from '../src/geometry/rect.js';
 import { Sphere } from '../src/geometry/sphere.js';
@@ -15,14 +16,14 @@ import { Transform, type TransformOpts } from '../src/geometry/transform.js';
 import { Triangle } from '../src/geometry/triangle.js';
 import { AABB } from '../src/aabb.js';
 import { BVHNode } from '../src/bvh.js';
-import { leave, type Hittable } from '../src/hittable.js';
+import { leave, type HitRecord, type Hittable } from '../src/hittable.js';
 import { renderScene, trace } from '../src/integrator.js';
 import { Lambertian } from '../src/materials.js';
 import { ray } from '../src/ray.js';
 import { Rng, pixelRng } from '../src/rng.js';
 import { randomUnitVector } from '../src/sampling.js';
 import { cameraFor, parseScene } from '../src/scene.js';
-import { add, dot, normalize, scale, sub, vec3, type Vec3 } from '../src/vec3.js';
+import { add, dot, length, normalize, scale, sub, vec3, type Vec3 } from '../src/vec3.js';
 
 type Json = Record<string, unknown>;
 type Place = readonly [number, number, number];
@@ -184,6 +185,17 @@ describe('sizes that differ by many powers of ten', () => {
     expect(brightness(star(ratio))).toBeCloseTo(0.5, 2);
   });
 
+  it('a ball smaller than the last digit of its distance is hit on the side that faces the ray', () => {
+    const ball = new Sphere(vec3(0, 0, 0), 1, new Lambertian(vec3(0.5, 0.5, 0.5)));
+    const rng = new Rng(5);
+    for (let i = 0; i < 1000; i++) {
+      const dir = randomUnitVector(rng);
+      const hit = ball.hit(ray(scale(dir, -(10 ** rng.range(16, 60))), dir), 0, Infinity);
+      if (!hit) continue; // the line itself is rounded, and may pass beside it
+      expect(hit.frontFace && Math.abs(length(hit.point) - 1) < 1e-9 && dot(hit.point, dir) <= 0).toBe(true);
+    }
+  });
+
   it.each([1, 1e7, 1e8, 1e12])('a ball pressed %d times flat', (times) => {
     expect(brightness(pressed(times))).toBeCloseTo(0.5, 2);
     expect(brightness(pressed(times, [20, 0, 30]))).toBeCloseTo(0.5, 2);
@@ -238,6 +250,7 @@ describe('a ray that leaves a surface', () => {
       ...things,
       ...things.map((t) => move(t, 'turned', { rotate: anyTurn(rng), translate: c })),
       move(move(smooth, 'turned', { rotate: anyTurn(rng), translate: c }), 'twice', { rotate: anyTurn(rng), translate: c }),
+      move(smooth, 'pressed', { rotate: anyTurn(rng), translate: c, scale: vec3(1, 1e-3, 3) }),
       move(ramp, 'level', { rotate: vec3(slope, turn, 0) }),
     ];
   };
@@ -270,7 +283,7 @@ describe('a ray that leaves a surface', () => {
     }
     expect(met).toEqual({});
     // Every kind was hit often, slivers too as long as their width is not lost in the coordinates.
-    expect(Object.keys(left)).toHaveLength(18);
+    expect(Object.keys(left)).toHaveLength(19);
     for (const [name, times] of Object.entries(left)) if (!name.endsWith('sliver') || away < 1e8) expect(times, name).toBeGreaterThan(500);
   });
 
@@ -316,27 +329,62 @@ describe('samples that are not a number', () => {
     expect([...img.slice(0, 3)]).toEqual([0.75, 1, 0.75]);
   });
 
-  it('are told after the render, the same number with one worker and with three', () => {
-    // Normals without a length, as some programs write them.
-    writeFileSync(join(dir, 'model.obj'), 'v -1 -1 0\nv 1 -1 0\nv 0 1 0\nvn 0 0 0\nf 1//1 2//1 3//1\n');
-    const json = (path: string): string => {
-      const scene = {
-        camera: { position: [0, 0, 5], lookAt: [0, 0, 0], vfov: 40 },
-        background: { type: 'gradient', top: [1, 1, 1], bottom: [0, 0, 0] },
-        materials,
-        objects: [{ type: 'mesh', path, material: 'grey' }],
-      };
-      writeFileSync(join(dir, 'scene.json'), JSON.stringify(scene));
-      return join(dir, 'scene.json');
+  it.each<[string, Partial<HitRecord>]>([
+    ['normal', { normal: vec3(NaN, 0, 0) }],
+    ['point', { point: vec3(0, Infinity, 0) }],
+    ['bound', { error: vec3(0, NaN, 0) }],
+  ])('end the path: behind a %s that is not a number no sky shines into a closed room', (_, broken) => {
+    const room = new Sphere(vec3(0, 0, 0), 1, new Lambertian(vec3(0.5, 0.5, 0.5)));
+    const world: Hittable = {
+      hit: (...args) => ({ ...room.hit(...args)!, ...broken }),
+      boundingBox: () => room.boundingBox(),
     };
+    const seen = trace(ray(vec3(0, 0, 0), vec3(0, 0, 1)), world, () => vec3(1, 1, 1), new Rng(1), 8);
+    expect(seen).toEqual(vec3(NaN, NaN, NaN));
+  });
+
+  it('are told after the render, the same number with one worker and with three', () => {
+    // A ball that answers with a broken normal, in the main thread and in every worker, in a closed room without a lamp.
+    const sphere = pathToFileURL(join('dist', 'geometry', 'sphere.js')).href;
+    writeFileSync(join(dir, 'broken.mjs'), `
+      import { Sphere } from '${sphere}';
+      const { hit } = Sphere.prototype;
+      Sphere.prototype.hit = function (...args) {
+        const h = hit.apply(this, args);
+        return h && this.radius < 5 ? { ...h, normal: { x: NaN, y: 0, z: 0 } } : h;
+      };`);
+    const scene = {
+      camera: { position: [0, 0, 5], lookAt: [0, 0, 0], vfov: 40 },
+      background: [1, 1, 1],
+      materials,
+      objects: [
+        { type: 'sphere', center: [0, 0, 0], radius: 1, material: 'grey' },
+        { type: 'sphere', center: [0, 0, 0], radius: 10, material: 'grey' },
+      ],
+    };
+    writeFileSync(join(dir, 'scene.json'), JSON.stringify(scene));
     const told = (workers: string): string => {
-      const args = ['render', json(join(dir, 'model.obj')), '--out', join(dir, 'a.png'), '--width', '12', '--spp', '4', '--workers', workers];
-      const run = spawnSync(process.execPath, ['dist/cli.js', ...args], { encoding: 'utf8' });
+      const args = ['render', join(dir, 'scene.json'), '--out', join(dir, 'a.png'), '--width', '12', '--spp', '4', '--workers', workers];
+      const preload = ['--import', pathToFileURL(join(dir, 'broken.mjs')).href];
+      const run = spawnSync(process.execPath, [...preload, 'dist/cli.js', ...args], { encoding: 'utf8' });
+      expect(run.stderr).not.toContain('Error');
       expect(run.status).toBe(0);
       return /warning: (.*)/.exec(run.stderr)?.[1] ?? '';
     };
     const one = told('1');
     expect(one).toMatch(/^[1-9]\d* of 432 samples were not a number and count as black: the picture is too dark/);
     expect(told('3')).toBe(one);
+  });
+});
+
+describe('a model whose normals have no length', () => {
+  const none: [Vec3, Vec3, Vec3] = [vec3(0, 0, 0), vec3(0, 0, 0), vec3(0, 0, 0)];
+  const huge: [Vec3, Vec3, Vec3] = [vec3(0, 0, 1e200), vec3(0, 0, 1e200), vec3(0, 0, 1e200)];
+  it.each([['without a length', none], ['too long to square', huge]] as const)('%s: is shaded with its flat normal', (_, normals) => {
+    const thing = new Triangle(vec3(-1, -1, 0), vec3(1, -1, 0), vec3(0, 1, 0), new Lambertian(vec3(0.5, 0.5, 0.5)), [...normals]);
+    const from = ray(vec3(0, 0, 5), vec3(0, 0, -1));
+    expect(thing.hit(from, 0, Infinity)?.normal).toEqual(vec3(0, 0, 1));
+    const rng = new Rng(1);
+    for (let i = 0; i < 100; i++) expect(trace(from, thing, () => vec3(1, 1, 1), rng, 8).x).toBe(0.5);
   });
 });

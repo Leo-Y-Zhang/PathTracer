@@ -69,9 +69,10 @@ export class Triangle implements Hittable {
     const w0 = 1 - u - v;
     const w1 = u;
     const w2 = v;
-    const shading = this.normals
-      ? normalize(weigh(w0, this.normals[0], w1, this.normals[1], w2, this.normals[2]))
-      : this.normal;
+    // Normals without a length (some programs write "vn 0 0 0", and opposite ones cancel) say nothing: the flat one holds.
+    const smooth = this.normals && weigh(w0, this.normals[0], w1, this.normals[1], w2, this.normals[2]);
+    const size = smooth ? lengthSq(smooth) : 0;
+    const shading = smooth && size > 0 && size < Infinity ? normalize(smooth) : this.normal;
     const { normal, frontFace } = faceNormal(r.dir, shading);
     const uv = this.uvs
       ? {

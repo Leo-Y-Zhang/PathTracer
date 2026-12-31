@@ -1,4 +1,4 @@
-import { ZERO, add, dot, maxComponent, mul, neg, normalize, scale, vec3, type Vec3 } from './vec3.js';
+import { ZERO, add, dot, isFiniteVec, maxComponent, mul, neg, normalize, scale, vec3, type Vec3 } from './vec3.js';
 import type { Ray } from './ray.js';
 import { leave, type Hittable } from './hittable.js';
 import type { Camera } from './camera.js';
@@ -13,6 +13,8 @@ export type Background = (r: Ray) => Vec3;
 const RR_START_DEPTH = 3;
 const RR_MIN_P = 0.05;
 const RR_MAX_P = 0.95;
+/** What a path is worth that ran into something that is not a number: the sample counts as black, and is counted. */
+const LOST: Vec3 = vec3(NaN, NaN, NaN);
 
 /** MIS power heuristic (beta = 2) for one sample of each strategy. */
 function powerHeuristic(a: number, b: number): number {
@@ -70,6 +72,8 @@ export function trace(
   const envNee = nee && lights.environment !== undefined;
 
   for (let depth = 0; depth < maxDepth; depth++) {
+    // A ray that is not a number misses every wall and would bring the light of the sky into a closed room.
+    if (!isFiniteVec(current.origin) || !isFiniteVec(current.dir)) return LOST;
     const hit = world.hit(current, 0, Infinity);
     if (!hit) {
       if (!envNee || specular) {
@@ -142,7 +146,7 @@ export function trace(
 
 /** Filled in while rendering. */
 export interface Tally {
-  /** Samples with a colour that is not a finite number. They count as black, so their pixels are too dark. */
+  /** Samples whose path or colour is not a finite number. They count as black, so their pixels are too dark. */
   notANumber: number;
 }
 

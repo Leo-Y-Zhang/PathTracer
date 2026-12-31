@@ -60,6 +60,11 @@ export function length(a: Vec3): number {
   return Math.sqrt(lengthSq(a));
 }
 
+/** False as soon as one coordinate is NaN or infinite. */
+export function isFiniteVec(a: Vec3): boolean {
+  return Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.z);
+}
+
 export function normalize(a: Vec3): Vec3 {
   return scale(a, 1 / length(a));
 }
