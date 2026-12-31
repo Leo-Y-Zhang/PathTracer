@@ -330,7 +330,7 @@ describe('samples that are not a number', () => {
   });
 
   it.each<[string, Partial<HitRecord>]>([
-    ['normal', { normal: vec3(NaN, 0, 0) }],
+    ['normal', { normal: vec3(NaN, 0, 0), face: vec3(0, 0, -1) }], // the next ray starts well and has no direction
     ['point', { point: vec3(0, Infinity, 0) }],
     ['bound', { error: vec3(0, NaN, 0) }],
   ])('end the path: behind a %s that is not a number no sky shines into a closed room', (_, broken) => {

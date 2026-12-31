@@ -331,13 +331,5 @@ at while it runs, both documents get written before that code, not after.
 
 ## Undecided
 
-Should `render.*` from the scene file be integer-validated like the CLI flags?
-It is a one-line strictness change with a small chance of rejecting an existing
-scene that currently works by accident.
-
-Should the non-finite-sample guard count what it discards and print a warning?
-Today a NaN-producing bug is silently absorbed as a small darkening — which is
-the exact failure class this project exists to make visible.
-
 Should a band promise carry a timeout, so a silently exiting worker fails
 instead of hanging?
