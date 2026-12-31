@@ -7,7 +7,7 @@
  */
 import { Worker } from 'node:worker_threads';
 import { cameraFor, parseScene } from './scene.js';
-import { renderScene, type RenderSettings } from './integrator.js';
+import { renderScene, type RenderSettings, type Tally } from './integrator.js';
 
 export interface ParallelOptions {
   workers: number;
@@ -29,6 +29,7 @@ export async function renderSceneParallel(
   sceneJson: unknown,
   settings: RenderSettings,
   opts: ParallelOptions,
+  tally?: Tally,
 ): Promise<Float64Array> {
   const { width, height } = settings;
   const workers = Math.max(1, Math.floor(opts.workers));
@@ -41,6 +42,7 @@ export async function renderSceneParallel(
       settings,
       undefined,
       scene.lights.count > 0 ? scene.lights : undefined,
+      tally,
     );
   }
 
@@ -52,8 +54,9 @@ export async function renderSceneParallel(
       ([rowStart, rowEnd]) =>
         new Promise<void>((resolve, reject) => {
           const w = new Worker(script, { workerData: { sceneJson, settings, rowStart, rowEnd } });
-          w.on('message', (msg: { rowStart: number; buffer: ArrayBuffer }) => {
+          w.on('message', (msg: { rowStart: number; buffer: ArrayBuffer; notANumber: number }) => {
             full.set(new Float64Array(msg.buffer), msg.rowStart * width * 3);
+            if (tally) tally.notANumber += msg.notANumber;
             resolve();
           });
           w.on('error', reject);

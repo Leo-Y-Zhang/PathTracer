@@ -1,7 +1,7 @@
-import { axis, axisVec, type Vec3 } from '../vec3.js';
+import { abs, add, axis, axisVec, scale, vec3, type Vec3 } from '../vec3.js';
 import { at, type Ray } from '../ray.js';
 import { AABB } from '../aabb.js';
-import { faceNormal, type HitRecord, type Hittable } from '../hittable.js';
+import { UNIT, faceNormal, type HitRecord, type Hittable } from '../hittable.js';
 import type { Material } from '../materials.js';
 
 /**
@@ -10,11 +10,15 @@ import type { Material } from '../materials.js';
  * outward normal of that face.
  */
 export class Box implements Hittable {
+  private readonly error: Vec3;
+
   constructor(
     readonly min: Vec3,
     readonly max: Vec3,
     readonly material: Material,
-  ) {}
+  ) {
+    this.error = scale(add(abs(min), abs(max)), 4 * UNIT);
+  }
 
   hit(r: Ray, tMin: number, tMax: number): HitRecord | null {
     let tEnter = -Infinity;
@@ -66,7 +70,11 @@ export class Box implements Hittable {
 
     const outward = axisVec(faceAxis, minFace ? -1 : 1);
     const { normal, frontFace } = faceNormal(r.dir, outward);
-    return { t, point: at(r, t), normal, frontFace, material: this.material };
+    // The point goes exactly onto the face.
+    const face = axis(minFace ? this.min : this.max, faceAxis);
+    const p = at(r, t);
+    const point = vec3(faceAxis === 0 ? face : p.x, faceAxis === 1 ? face : p.y, faceAxis === 2 ? face : p.z);
+    return { t, point, normal, error: this.error, frontFace, material: this.material };
   }
 
   boundingBox(): AABB {

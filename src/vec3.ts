@@ -36,6 +36,10 @@ export function neg(a: Vec3): Vec3 {
   return vec3(-a.x, -a.y, -a.z);
 }
 
+export function abs(a: Vec3): Vec3 {
+  return vec3(Math.abs(a.x), Math.abs(a.y), Math.abs(a.z));
+}
+
 export function dot(a: Vec3, b: Vec3): number {
   return a.x * b.x + a.y * b.y + a.z * b.z;
 }
@@ -54,6 +58,11 @@ export function lengthSq(a: Vec3): number {
 
 export function length(a: Vec3): number {
   return Math.sqrt(lengthSq(a));
+}
+
+/** False as soon as one coordinate is NaN or infinite. */
+export function isFiniteVec(a: Vec3): boolean {
+  return Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.z);
 }
 
 export function normalize(a: Vec3): Vec3 {

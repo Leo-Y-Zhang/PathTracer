@@ -102,11 +102,12 @@ export async function main(argv: readonly string[]): Promise<void> {
     `${scene.name}: ${width}x${height}, ${spp} spp, seed ${seed}, ${scene.objectCount} objects\n`,
   );
   const started = Date.now();
+  const tally = { notANumber: 0 };
   const settings = { width, height, spp, maxDepth, seed };
   let img: Float64Array;
   if (workers > 1) {
     process.stderr.write(`${scene.name}: rendering with ${workers} worker threads...`);
-    img = await renderSceneParallel(sceneJson, settings, { workers });
+    img = await renderSceneParallel(sceneJson, settings, { workers }, tally);
   } else {
     const step = Math.max(1, Math.floor(height / 25));
     img = renderScene(scene.world, camera, scene.background, settings, (row, rows) => {
@@ -114,7 +115,7 @@ export async function main(argv: readonly string[]): Promise<void> {
         const pct = ((100 * row) / rows).toFixed(0);
         process.stderr.write(`\r${scene.name}: ${pct}% (${row}/${rows} rows)`);
       }
-    }, scene.lights);
+    }, scene.lights, tally);
   }
 
   const png = encodePng(width, height, toneMap(img, scene.defaults.toneMapping, scene.defaults.exposure));
@@ -122,6 +123,12 @@ export async function main(argv: readonly string[]): Promise<void> {
   writeFileSync(out, png);
   const secs = ((Date.now() - started) / 1000).toFixed(1);
   process.stderr.write(`\nwrote ${out} (${png.length} bytes) in ${secs}s\n`);
+  if (tally.notANumber > 0) {
+    process.stderr.write(
+      `warning: ${tally.notANumber} of ${width * height * spp} samples were not a number and count as black: ` +
+        'the picture is too dark where they fell\n',
+    );
+  }
 }
 
 main(process.argv).catch((err: unknown) => {

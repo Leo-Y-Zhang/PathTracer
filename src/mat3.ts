@@ -23,6 +23,11 @@ export function mat3MulVec(m: Mat3, v: Vec3): Vec3 {
   );
 }
 
+/** Every entry made positive. */
+export function mat3Abs(m: Mat3): Mat3 {
+  return m.map(Math.abs) as unknown as Mat3;
+}
+
 export function mat3Transpose(m: Mat3): Mat3 {
   return [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
 }

@@ -1,6 +1,9 @@
 import { axis, scale, add, vec3, type Vec3 } from './vec3.js';
 import type { Ray } from './ray.js';
 
+/** The error of both distances of a slab, three operations each, put on the far one (section 6.8.2 of the same book). */
+const SLACK = 1 + 8 * 2 ** -53;
+
 /** Axis-aligned bounding box with the standard slab intersection test. */
 export class AABB {
   constructor(
@@ -8,7 +11,10 @@ export class AABB {
     readonly max: Vec3,
   ) {}
 
-  /** True if the ray intersects the box anywhere in (tMin, tMax). */
+  /**
+   * True if the ray intersects the box anywhere in (tMin, tMax). Never misses a box by rounding, not even one without
+   * thickness; it may report one that is passed by a hair, which costs a test and changes nothing.
+   */
   hit(r: Ray, tMin: number, tMax: number): boolean {
     for (let a = 0; a < 3; a++) {
       const invD = 1 / axis(r.dir, a);
@@ -20,6 +26,7 @@ export class AABB {
         t1 = tmp;
       }
       if (t0 > tMin) tMin = t0;
+      t1 *= SLACK;
       if (t1 < tMax) tMax = t1;
       if (tMax <= tMin) return false;
     }

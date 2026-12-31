@@ -1,6 +1,6 @@
-import { ZERO, add, dot, maxComponent, mul, neg, normalize, scale, vec3, type Vec3 } from './vec3.js';
-import { ray, type Ray } from './ray.js';
-import type { Hittable } from './hittable.js';
+import { ZERO, add, dot, isFiniteVec, maxComponent, mul, neg, normalize, scale, vec3, type Vec3 } from './vec3.js';
+import type { Ray } from './ray.js';
+import { leave, type Hittable } from './hittable.js';
 import type { Camera } from './camera.js';
 import type { LightList } from './lights.js';
 import { stratifiedOffset } from './sampling.js';
@@ -9,17 +9,12 @@ import { pixelRng, type Rng } from './rng.js';
 /** Environment radiance for rays that leave the scene. */
 export type Background = (r: Ray) => Vec3;
 
-/**
- * Self-intersection guard ("shadow acne" epsilon): how far a ray runs before it may hit something. 1e-4, and far from
- * the origin more, because a point out there is rounded by 1e-16 of its coordinates and would lie below its own surface.
- */
-function firstHit(origin: Vec3): number {
-  return Math.max(1e-4, 2 ** -46 * Math.max(Math.abs(origin.x), Math.abs(origin.y), Math.abs(origin.z)));
-}
 /** Bounce index at which russian roulette starts. */
 const RR_START_DEPTH = 3;
 const RR_MIN_P = 0.05;
 const RR_MAX_P = 0.95;
+/** What a path is worth that ran into something that is not a number: the sample counts as black, and is counted. */
+const LOST: Vec3 = vec3(NaN, NaN, NaN);
 
 /** MIS power heuristic (beta = 2) for one sample of each strategy. */
 function powerHeuristic(a: number, b: number): number {
@@ -77,7 +72,9 @@ export function trace(
   const envNee = nee && lights.environment !== undefined;
 
   for (let depth = 0; depth < maxDepth; depth++) {
-    const hit = world.hit(current, firstHit(current.origin), Infinity);
+    // A ray that is not a number misses every wall and would bring the light of the sky into a closed room.
+    if (!isFiniteVec(current.origin) || !isFiniteVec(current.dir)) return LOST;
+    const hit = world.hit(current, 0, Infinity);
     if (!hit) {
       if (!envNee || specular) {
         radiance = add(radiance, mul(throughput, background(current)));
@@ -110,7 +107,7 @@ export function trace(
       if (s && s.pdf > 0) {
         const cosL = dot(s.dir, hit.normal);
         if (cosL > 0) {
-          const shadow = world.hit(ray(hit.point, s.dir), firstHit(hit.point), Infinity);
+          const shadow = world.hit(leave(hit, s.dir), 0, Infinity);
           // The sampled radiance: an emissive surface the shadow ray hits, or
           // the environment when it escapes the scene entirely.
           const emitted = shadow
@@ -135,7 +132,7 @@ export function trace(
     specular = m.isSpecular;
     prevOrigin = hit.point;
     prevPdfBsdf = m.isSpecular ? 0 : m.scatterPdf(wo, scattered.ray.dir, hit);
-    current = scattered.ray;
+    current = leave(hit, scattered.ray.dir);
 
     if (depth + 1 >= RR_START_DEPTH) {
       const p = Math.min(RR_MAX_P, Math.max(RR_MIN_P, maxComponent(throughput)));
@@ -145,6 +142,12 @@ export function trace(
   }
 
   return radiance;
+}
+
+/** Filled in while rendering. */
+export interface Tally {
+  /** Samples whose path or colour is not a finite number. They count as black, so their pixels are too dark. */
+  notANumber: number;
 }
 
 export interface RenderSettings {
@@ -170,6 +173,7 @@ function samplePixel(
   background: Background,
   settings: RenderSettings,
   lights: LightList | undefined,
+  tally: Tally | undefined,
 ): [number, number, number] {
   const { width, height, spp, maxDepth, seed } = settings;
   let r = 0;
@@ -181,7 +185,8 @@ function samplePixel(
     const u = (x + j.x) / width;
     const v = 1 - (y + j.y) / height;
     const c = trace(camera.getRay(u, v, rng), world, background, rng, maxDepth, lights);
-    // Guard against a degenerate sample poisoning the pixel.
+    // A degenerate sample must not poison the pixel, nor go unnoticed.
+    if (tally && !Number.isFinite(c.x + c.y + c.z)) tally.notANumber++;
     if (Number.isFinite(c.x)) r += c.x;
     if (Number.isFinite(c.y)) g += c.y;
     if (Number.isFinite(c.z)) b += c.z;
@@ -202,12 +207,13 @@ export function renderRows(
   rowStart: number,
   rowEnd: number,
   lights?: LightList,
+  tally?: Tally,
 ): Float64Array {
   const { width } = settings;
   const img = new Float64Array(width * (rowEnd - rowStart) * 3);
   for (let y = rowStart; y < rowEnd; y++) {
     for (let x = 0; x < width; x++) {
-      const [r, g, b] = samplePixel(x, y, world, camera, background, settings, lights);
+      const [r, g, b] = samplePixel(x, y, world, camera, background, settings, lights, tally);
       const i = ((y - rowStart) * width + x) * 3;
       img[i] = r;
       img[i + 1] = g;
@@ -228,13 +234,14 @@ export function renderScene(
   settings: RenderSettings,
   onRow?: (rowsDone: number, totalRows: number) => void,
   lights?: LightList,
+  tally?: Tally,
 ): Float64Array {
   const { width, height } = settings;
   const img = new Float64Array(width * height * 3);
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const [r, g, b] = samplePixel(x, y, world, camera, background, settings, lights);
+      const [r, g, b] = samplePixel(x, y, world, camera, background, settings, lights, tally);
       const i = (y * width + x) * 3;
       img[i] = r;
       img[i + 1] = g;

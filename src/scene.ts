@@ -201,11 +201,10 @@ function parseObject(
       rotate: o.rotate ?? vec3(0, 0, 0),
       scale: o.scale ?? 1,
     });
-    // Two lawful numbers can still take a thing to where no ray hits it any more. A wall may have been that large before,
-    // and of a thing below 1e-4 the box tells nothing: the boxes of flat things are padded by that much.
+    // Two lawful numbers can still take a thing to where no ray hits it any more. A wall may have been that large before.
     const before = reach(child);
     const far = reach(moved);
-    if (before > 2e-4 && before <= REACH && !(far <= REACH)) {
+    if (before <= REACH && !(far <= REACH)) {
       fail(path, `an object that stays within ${REACH} of the origin after the transform`, far);
     }
     return moved;

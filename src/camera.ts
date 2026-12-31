@@ -30,6 +30,7 @@ export interface CameraOptions {
 /** Thin-lens perspective camera. */
 export class Camera {
   private readonly origin: Vec3;
+  /** From the camera to the lower left corner of the view; without its position, which would round it far out. */
   private readonly lowerLeft: Vec3;
   private readonly horizontal: Vec3;
   private readonly vertical: Vec3;
@@ -69,8 +70,8 @@ export class Camera {
     this.horizontal = scale(u, viewportWidth * focusDist);
     this.vertical = scale(v, viewportHeight * focusDist);
     this.lowerLeft = sub(
-      sub(sub(this.origin, scale(this.horizontal, 0.5)), scale(this.vertical, 0.5)),
-      scale(w, focusDist),
+      sub(scale(w, -focusDist), scale(this.horizontal, 0.5)),
+      scale(this.vertical, 0.5),
     );
     this.u = u;
     this.v = v;
@@ -83,12 +84,10 @@ export class Camera {
    * the lens disk; all lens rays converge on the focus plane.
    */
   getRay(s: number, t: number, rng: Rng): Ray {
-    let origin = this.origin;
-    if (this.lensRadius > 0) {
-      const rd = scale(randomInUnitDisk(rng), this.lensRadius);
-      origin = add(origin, add(scale(this.u, rd.x), scale(this.v, rd.y)));
-    }
     const target = add(this.lowerLeft, add(scale(this.horizontal, s), scale(this.vertical, t)));
-    return ray(origin, normalize(sub(target, origin)));
+    if (!(this.lensRadius > 0)) return ray(this.origin, normalize(target));
+    const rd = scale(randomInUnitDisk(rng), this.lensRadius);
+    const lens = add(scale(this.u, rd.x), scale(this.v, rd.y));
+    return ray(add(this.origin, lens), normalize(sub(target, lens)));
   }
 }

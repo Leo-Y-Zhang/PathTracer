@@ -58,12 +58,12 @@ row per field with its lawful range, and `parseScene` reads every field through 
 | :-- | :-- |
 | `position`, `lookAt`, `center`, `v0` to `v2`, `translate`, `k`, `min` and `max` of a `box` | -1e60 to 1e60 |
 | `min` and `max` of a `rect` | -1e150 to 1e150 |
-| `radius` | 1e-10 to 1e60, or the same below 0: a ball seen from inside |
+| `radius` | 1e-60 to 1e60, or the same below 0: a ball seen from inside |
 | `scale` | 1e-30 to 1e30, or the same below 0: a mirror |
 | `ior` | 1e-150 to 1e150 |
 | `up`, `sun` | any direction with a length (1e-150 to 1e150) |
 | `vfov` | above 0 and below 180 degrees (by 1e-9) |
-| `aperture`, `focusDist` | 0 to 1e60, 1e-10 to 1e150 |
+| `aperture`, `focusDist` | 0 to 1e60, 1e-60 to 1e150 |
 | `color` of a light or background, `top`, `bottom`, `sunColor`, `zenith`, `horizon`, `ground`, `intensity`, `sunIntensity` | 0 to 1e30 |
 | `exposure` | 1e-30 to 1e30 |
 | `sunAngle` | 0 to pi |
@@ -101,7 +101,7 @@ the repository stays self-consistent, and `GGXConductor` keeps a
 | Type | Where | Shape |
 |---|---|---|
 | `Hittable` | `hittable.ts` | `hit(ray, tMin, tMax) → HitRecord \| null`, `boundingBox() → AABB`. Everything intersectable implements it, including `BVHNode` and `Transform`, so nesting is free. |
-| `HitRecord` | `hittable.ts` | `t`, `point`, `normal` **always oriented against the incident ray**, `frontFace` (dielectrics need the side), `material`, optional `uv`. |
+| `HitRecord` | `hittable.ts` | `t`, `point`, `normal` **always oriented against the incident ray**, `frontFace` (dielectrics need the side), `material`, `error` (how far rounding can put `point` off the surface, along each axis; `leave` starts the next ray outside it), optional `uv`. |
 | `Material` | `materials.ts` | `isSpecular`, `scatter`, `evalBrdf`, `scatterPdf`, `emitted`. The last three exist only because NEE needs a BRDF and a density it can MIS-weight. |
 | `LightList` | `lights.ts` | `lights: LightPrimitive[]` (emissive `Rect`/`Sphere`) plus an optional `environment`. `count`, `pdf` (mixture density), `sample`. |
 | `EnvironmentLight` | `envlight.ts` | `pdfValue` / `sampleTowards` / `radiance`. The same object is the miss shader and the sampler, so background and light *cannot* disagree. |
@@ -206,7 +206,7 @@ rather than a design decision, and it appears again below.
 | A biased integrator change | Nobody, from the image alone — this is the dangerous one | The furnace tests fail: albedo-0.5 sphere ≠ 0.5, white furnace ≠ 1.0, or `E[1/pdf] ≠ 4π` | Revert. Every integrator change is gated on these before it lands. |
 | A sampler and its pdf drifting apart | Nobody visually; variance quietly rises or energy quietly shifts | `tests/envlight.test.ts` and `tests/light_sampling.test.ts` compare each pdf against an *independent* estimate of the same integral | Revert. Two wrongs cannot agree here, because the check is external. |
 | Energy tables drifting from the BRDF they compensate | Nobody | Impossible by construction: tables are computed at material construction from the same sampling code, never loaded from a file. Cross-checked against Monte Carlo in `tests/ggx_energy.test.ts` | n/a |
-| Non-finite sample (NaN/Inf radiance from a degenerate path) | Nobody | **Not detected.** `samplePixel` silently drops the offending channel and still divides by `spp`, so a poisoned sample lands as 0 rather than as NaN. This trades a small downward bias for not losing the whole pixel; it is bias, it is not counted, and it is not reported | Would need a counter on the render result to surface it. Not built. |
+| Non-finite sample (NaN/Inf radiance from a degenerate path) | `samplePixel`, into a `Tally` | The offending channel is dropped and the pixel still divides by `spp`, so the sample lands as black, a small downward bias. The workers send their counts back and the CLI prints the number after the render | Read the warning; the picture is still written. |
 | A worker crashes | The user | The `error`/non-zero-`exit` handlers reject and the CLI prints the error, exit 1 | Re-run with `--workers 1`, which takes the in-process path and is byte-identical. |
 | A worker exits 0 without posting its band | The user, as a hang | **Not detected.** The band promise resolves only on `message`; a silent clean exit leaves `Promise.all` pending forever. Never observed, but nothing prevents it | Ctrl-C. A timeout or a settled-band count would fix it. |
 | Output not byte-identical across machines | A reviewer diffing PNGs | SHA-256 determinism tests pass on one machine; the *pixels* always match, the compressed IDAT depends on the zlib build | Compare decoded pixels, not file bytes. Stated in the README limitations. |
@@ -231,7 +231,7 @@ change, and once a month.
 
 ## What each test can prove
 
-502 tests across 36 files. The gate is
+555 tests across 37 files. The gate is
 `npm run lint && npm run typecheck && npm run build && npx vitest run`; CI runs
 exactly that, then a 64×64 4-spp smoke render to prove the CLI end to end. Tests
 run against `dist/`, so `npm test` builds first.
@@ -330,14 +330,6 @@ If this ever grows a viewer, a progressive preview, or anything a person looks
 at while it runs, both documents get written before that code, not after.
 
 ## Undecided
-
-Should `render.*` from the scene file be integer-validated like the CLI flags?
-It is a one-line strictness change with a small chance of rejecting an existing
-scene that currently works by accident.
-
-Should the non-finite-sample guard count what it discards and print a warning?
-Today a NaN-producing bug is silently absorbed as a small darkening — which is
-the exact failure class this project exists to make visible.
 
 Should a band promise carry a timeout, so a silently exiting worker fails
 instead of hanging?

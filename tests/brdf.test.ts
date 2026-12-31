@@ -10,7 +10,7 @@ const N = vec3(0, 0, 1); // surface normal = +z
 const WO = vec3(0, 0, 1);
 
 function hit(material: Material): HitRecord {
-  return { t: 1, point: vec3(0, 0, 0), normal: N, frontFace: true, material };
+  return { t: 1, point: vec3(0, 0, 0), error: vec3(0, 0, 0), normal: N, frontFace: true, material };
 }
 
 describe('Lambertian BRDF eval + pdf (MIS foundation)', () => {
